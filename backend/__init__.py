@@ -1,0 +1,1 @@
+"""GitWatch backend package."""

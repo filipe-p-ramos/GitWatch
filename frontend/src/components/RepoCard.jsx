@@ -1,0 +1,262 @@
+import React, { useState } from "react";
+import {
+  ArrowDown,
+  ArrowUp,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  ExternalLink,
+  FolderOpen,
+  RefreshCw,
+  Sparkles,
+  Upload,
+} from "lucide-react";
+import { formatRelativeTime } from "../lib/api.js";
+
+function shortStatusLetter(file) {
+  if (file.untracked) return "U";
+  if (file.conflicted) return "!";
+  const s = file.status || "M";
+  if (s.includes("D")) return "D";
+  if (s.includes("A")) return "A";
+  if (s.includes("R")) return "R";
+  return "M";
+}
+
+export default function RepoCard({
+  repo,
+  expanded,
+  focused,
+  busyAction,
+  onToggleExpand,
+  onFetch,
+  onPull,
+  onPush,
+  onCommit,
+  onGenerateCommit,
+  onOpenDiff,
+  onToggleStage,
+  onOpenFolder,
+  onOpenRemote,
+}) {
+  const [message, setMessage] = useState("");
+  const isBusy = Boolean(busyAction);
+
+  const handleCommit = async (pushAfter) => {
+    const trimmed = message.trim();
+    if (!trimmed || isBusy) return;
+    const ok = await onCommit(repo.id, trimmed, pushAfter);
+    if (ok) {
+      setMessage("");
+    }
+  };
+
+  const handleGenerate = async () => {
+    if (isBusy || repo.dirty_count === 0) return;
+    const generated = await onGenerateCommit(repo.id);
+    if (generated) {
+      setMessage(generated);
+    }
+  };
+
+  const handleKeyDown = (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+      e.preventDefault();
+      handleCommit(e.shiftKey);
+    }
+  };
+
+  const stopAnd = (fn) => (e) => {
+    e.stopPropagation();
+    fn();
+  };
+
+  return (
+    <div className={`repo-card ${focused ? "focused" : ""}`}>
+      <div className="repo-row" onClick={onToggleExpand}>
+        {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+        <span className="repo-dot" style={{ background: repo.color }} />
+        <span className="repo-name" title={repo.path}>
+          {repo.name}
+        </span>
+        <span className="repo-branch" title={repo.branch}>
+          {repo.branch}
+        </span>
+
+        <div className="repo-badges">
+          {repo.behind > 0 && (
+            <button
+              className="mini-badge behind"
+              title={`${repo.behind} commit(s) novo(s) no GitHub — clique para Pull`}
+              onClick={stopAnd(() => onPull(repo.id))}
+              disabled={isBusy}
+            >
+              <ArrowDown size={10} />
+              {repo.behind}
+            </button>
+          )}
+          {repo.ahead > 0 && (
+            <button
+              className="mini-badge ahead"
+              title={`${repo.ahead} commit(s) para enviar — clique para Push`}
+              onClick={stopAnd(() => onPush(repo.id))}
+              disabled={isBusy}
+            >
+              <ArrowUp size={10} />
+              {repo.ahead}
+            </button>
+          )}
+          {repo.dirty_count > 0 && (
+            <span
+              className="mini-badge dirty"
+              title={`${repo.dirty_count} arquivo(s) alterado(s) localmente`}
+            >
+              ●{repo.dirty_count}
+            </span>
+          )}
+          {repo.behind === 0 && repo.ahead === 0 && repo.dirty_count === 0 && !repo.error && (
+            <span className="mini-badge ok" title="Sincronizado com o remoto">
+              <Check size={12} />
+            </span>
+          )}
+        </div>
+
+        <div className="repo-actions">
+          <button
+            className="icon-btn"
+            title="Fetch deste projeto"
+            onClick={stopAnd(() => onFetch(repo.id))}
+            disabled={isBusy}
+          >
+            <RefreshCw size={12} className={busyAction === "fetch" ? "spin" : ""} />
+          </button>
+          <button
+            className="icon-btn"
+            title="Pull (baixar atualizações)"
+            onClick={stopAnd(() => onPull(repo.id))}
+            disabled={isBusy}
+          >
+            <ArrowDown size={12} />
+          </button>
+          <button
+            className="icon-btn"
+            title="Push (enviar commits locais)"
+            onClick={stopAnd(() => onPush(repo.id))}
+            disabled={isBusy}
+          >
+            <ArrowUp size={12} />
+          </button>
+        </div>
+      </div>
+
+      {expanded && (
+        <div className="repo-body">
+          {repo.error && <div className="repo-error">{repo.error}</div>}
+
+          <div className="commit-input-wrap">
+            <textarea
+              className="commit-input"
+              rows={1}
+              placeholder="Mensagem (Ctrl+Enter)"
+              value={message}
+              onChange={(e) => setMessage(e.target.value)}
+              onKeyDown={handleKeyDown}
+            />
+            <button
+              className="ai-gen-btn"
+              onClick={handleGenerate}
+              disabled={repo.dirty_count === 0 || isBusy}
+              title="Gerar mensagem de commit automaticamente com IA"
+            >
+              <Sparkles size={11} className={busyAction === "ai" ? "spin" : ""} />
+              {busyAction === "ai" ? "..." : "Generate"}
+            </button>
+          </div>
+
+          <div className="commit-row">
+            <button
+              className="commit-btn"
+              disabled={!message.trim() || repo.dirty_count === 0 || isBusy}
+              onClick={() => handleCommit(false)}
+              title="Stage automático + Commit"
+            >
+              <Check size={13} />
+              Commit{repo.dirty_count > 0 ? ` (${repo.dirty_count})` : ""}
+            </button>
+            <button
+              className="commit-btn push-too"
+              disabled={!message.trim() || repo.dirty_count === 0 || isBusy}
+              onClick={() => handleCommit(true)}
+              title="Commit e já faz Push para o GitHub"
+            >
+              <Upload size={12} />
+              & Push
+            </button>
+          </div>
+
+          {repo.files && repo.files.length > 0 && (
+            <div className="file-list">
+              {repo.files.map((file) => {
+                const letter = shortStatusLetter(file);
+                return (
+                  <div
+                    key={`${file.path}-${file.status}`}
+                    className="file-item"
+                    onClick={() => onOpenDiff(repo.id, repo.name, file.path, false)}
+                    title={`Clique para ver diff: ${file.path}`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={file.staged}
+                      onClick={(e) => e.stopPropagation()}
+                      onChange={() => onToggleStage(repo.id, file)}
+                      title={file.staged ? "No stage (clique para tirar)" : "Fora do stage (clique para adicionar)"}
+                    />
+                    <span className={`file-status ${letter}`}>{letter}</span>
+                    <span className="file-path">{file.path}</span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          <div className="repo-meta-line">
+            <span
+              style={{
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
+                flex: 1,
+              }}
+              title={repo.last_commit?.subject || ""}
+            >
+              {repo.last_commit
+                ? `${repo.last_commit.short_hash} · ${repo.last_commit.author} · ${formatRelativeTime(repo.last_commit.date)}`
+                : "Sem commits"}
+            </span>
+            <div style={{ display: "flex", gap: 2 }}>
+              <button
+                className="icon-btn"
+                style={{ width: 20, height: 20 }}
+                title="Abrir pasta no Explorer"
+                onClick={() => onOpenFolder(repo.id)}
+              >
+                <FolderOpen size={11} />
+              </button>
+              {repo.remote_url && (
+                <button
+                  className="icon-btn"
+                  style={{ width: 20, height: 20 }}
+                  title="Abrir no GitHub"
+                  onClick={() => onOpenRemote(repo.id)}
+                >
+                  <ExternalLink size={11} />
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

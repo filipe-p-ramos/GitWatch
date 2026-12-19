@@ -1,0 +1,580 @@
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+from typing import Any, Callable
+
+from watchfiles import awatch
+
+from backend.core.audit import get_recent_logs, log_event
+from backend.core.config import load_config, normalize_folder_path, save_config
+from backend.services.account_service import (
+    get_account_public_status,
+    login_with_token,
+    logout_github,
+)
+from backend.services.ai_service import (
+    DEFAULT_MODELS,
+    generate_commit_message,
+    get_ai_public_status,
+    is_sensitive_file,
+    remove_ai_api_key,
+    save_ai_api_key,
+)
+from backend.services.git_service import (
+    GitError,
+    commit_repo,
+    discover_git_repos,
+    fetch_repo,
+    get_file_diff,
+    get_incoming_commits,
+    get_repo_commits,
+    get_repo_status,
+    make_repo_id,
+    pull_repo,
+    push_repo,
+    stage_files,
+    unstage_files,
+)
+from backend.services.ws_manager import ConnectionManager
+
+_WATCH_IGNORE_PARTS = {
+    "node_modules",
+    ".venv",
+    "venv",
+    "__pycache__",
+    "dist",
+    "build",
+    "objects",
+    "logs",
+}
+
+
+class MonitorService:
+    """
+    Orquestrador central assíncrono:
+    - Mantém registro confiável repo_id -> Path (evita Path Traversal)
+    - Executa polling de git fetch no intervalo configurado
+    - Monitora alterações locais instantaneamente via watchfiles
+    - Garante idempotência nas notificações do Windows (não repete commit já avisado)
+    """
+
+    def __init__(self, ws_manager: ConnectionManager) -> None:
+        self.ws = ws_manager
+        self.config: dict[str, Any] = load_config()
+        self._repo_registry: dict[str, tuple[Path, str]] = {}  # repo_id -> (path, root_folder)
+        self._repo_states: dict[str, dict[str, Any]] = {}
+        self._timeline: list[dict[str, Any]] = []
+        self._notified_hashes: set[str] = set()
+        self._initialized_notifications = False
+        self._is_fetching = False
+        self._last_fetch_at: str | None = None
+        self._tasks: list[asyncio.Task[Any]] = []
+        self._stop_event = asyncio.Event()
+        self._watcher_restart = asyncio.Event()
+        self._scan_lock = asyncio.Lock()
+
+        # Callbacks injetados pela camada desktop (tray, toast, janela)
+        self.on_notify: Callable[[str, str, str | None], None] | None = None
+        self.on_badge_change: Callable[[int, int], None] | None = None
+        self.on_window_mode: Callable[[str, str | None], None] | None = None
+        self.on_pick_folder: Callable[[], str | None] | None = None
+
+    async def start(self) -> None:
+        self._stop_event.clear()
+        await self.rescan_and_refresh(fetch_remote=False)
+        self._tasks.append(asyncio.create_task(self._poll_loop(), name="gitwatch-poll"))
+        self._tasks.append(asyncio.create_task(self._watch_loop(), name="gitwatch-watch"))
+        log_event("INFO", "STARTUP", f"Monitoramento iniciado ({len(self._repo_registry)} repositório(s)).")
+
+    async def stop(self) -> None:
+        self._stop_event.set()
+        self._watcher_restart.set()
+        for task in self._tasks:
+            task.cancel()
+        for task in self._tasks:
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+        self._tasks.clear()
+        log_event("INFO", "SHUTDOWN", "Monitoramento encerrado.")
+
+    def _emit_log(self, level: str, action: str, message: str, repo_name: str | None = None) -> None:
+        entry = log_event(level, action, message, repo_name)
+        try:
+            loop = asyncio.get_running_loop()
+            loop.create_task(self.ws.broadcast("log", entry))
+        except RuntimeError:
+            pass
+
+    def resolve_repo(self, repo_id: str) -> tuple[Path, str]:
+        entry = self._repo_registry.get(repo_id)
+        if not entry:
+            raise KeyError(f"Repositório não encontrado: {repo_id}")
+        return entry
+
+    def get_snapshot(self) -> dict[str, Any]:
+        repos = sorted(
+            self._repo_states.values(),
+            key=lambda r: (
+                0 if r.get("behind", 0) > 0 else 1,
+                0 if r.get("dirty_count", 0) > 0 else 1,
+                r.get("name", "").lower(),
+            ),
+        )
+        behind_repos = sum(1 for r in repos if r.get("behind", 0) > 0)
+        behind_commits = sum(int(r.get("behind", 0)) for r in repos)
+        dirty_repos = sum(1 for r in repos if r.get("dirty_count", 0) > 0)
+        ahead_repos = sum(1 for r in repos if r.get("ahead", 0) > 0)
+
+        return {
+            "config": self.config,
+            "repos": repos,
+            "timeline": self._timeline[:120],
+            "account": get_account_public_status(self.config),
+            "ai": get_ai_public_status(self.config.get("ai", {})),
+            "summary": {
+                "total_repos": len(repos),
+                "behind_repos": behind_repos,
+                "behind_commits": behind_commits,
+                "dirty_repos": dirty_repos,
+                "ahead_repos": ahead_repos,
+                "is_fetching": self._is_fetching,
+                "last_fetch_at": self._last_fetch_at,
+            },
+            "logs": get_recent_logs(60),
+        }
+
+    def _update_badge(self) -> None:
+        if not self.on_badge_change:
+            return
+        behind_repos = sum(1 for r in self._repo_states.values() if r.get("behind", 0) > 0)
+        dirty_repos = sum(1 for r in self._repo_states.values() if r.get("dirty_count", 0) > 0)
+        try:
+            self.on_badge_change(behind_repos, dirty_repos)
+        except Exception:
+            pass
+
+    async def broadcast_state(self) -> None:
+        self._update_badge()
+        await self.ws.broadcast("state", self.get_snapshot())
+
+    async def _discover_all(self) -> None:
+        depth = int(self.config.get("scan_depth", 2))
+        new_registry: dict[str, tuple[Path, str]] = {}
+        for raw_folder in list(self.config.get("watched_folders", [])):
+            try:
+                folder = normalize_folder_path(raw_folder)
+            except ValueError:
+                continue
+            repos = await asyncio.to_thread(discover_git_repos, folder, depth)
+            for repo_path in repos:
+                rid = make_repo_id(repo_path)
+                new_registry[rid] = (repo_path, str(folder))
+        self._repo_registry = new_registry
+        # Remove estados de repositórios que saíram das pastas monitoradas
+        stale_ids = [rid for rid in self._repo_states if rid not in new_registry]
+        for rid in stale_ids:
+            self._repo_states.pop(rid, None)
+
+    async def _refresh_single_repo(self, repo_id: str) -> None:
+        repo_path, root_folder = self._repo_registry[repo_id]
+        try:
+            status = await get_repo_status(repo_id, repo_path, root_folder)
+            self._repo_states[repo_id] = status
+        except Exception as exc:
+            self._repo_states[repo_id] = {
+                "id": repo_id,
+                "name": repo_path.name,
+                "path": str(repo_path),
+                "root_folder": root_folder,
+                "color": "#ef4444",
+                "remote_url": None,
+                "is_github": False,
+                "branch": "?",
+                "upstream": None,
+                "ahead": 0,
+                "behind": 0,
+                "staged_count": 0,
+                "unstaged_count": 0,
+                "untracked_count": 0,
+                "conflicted_count": 0,
+                "dirty_count": 0,
+                "files": [],
+                "last_commit": None,
+                "error": str(exc),
+            }
+
+    async def _rebuild_timeline(self) -> None:
+        if not self._repo_registry:
+            self._timeline = []
+            return
+        tasks = [
+            get_repo_commits(rid, rpath.name, rpath, limit=25, include_remote=True)
+            for rid, (rpath, _) in self._repo_registry.items()
+        ]
+        results = await asyncio.gather(*tasks, return_exceptions=True)
+        merged: list[dict[str, Any]] = []
+        for res in results:
+            if isinstance(res, list):
+                merged.extend(res)
+        merged.sort(key=lambda item: item.get("date", ""), reverse=True)
+        self._timeline = merged[:150]
+
+    async def rescan_and_refresh(self, fetch_remote: bool = False) -> None:
+        async with self._scan_lock:
+            await self._discover_all()
+            if fetch_remote:
+                await self._fetch_all_internal(notify=True)
+            else:
+                await asyncio.gather(
+                    *(self._refresh_single_repo(rid) for rid in list(self._repo_registry.keys())),
+                    return_exceptions=True,
+                )
+                await self._rebuild_timeline()
+                await self.broadcast_state()
+
+    async def _fetch_all_internal(self, notify: bool = True) -> dict[str, Any]:
+        from datetime import datetime
+
+        if not self._repo_registry:
+            self._last_fetch_at = datetime.now().strftime("%H:%M:%S")
+            await self.broadcast_state()
+            return {"ok": 0, "errors": 0}
+
+        self._is_fetching = True
+        await self.broadcast_state()
+        ok_count = 0
+        err_count = 0
+        new_notifications: list[tuple[str, str, str]] = []
+
+        async def _worker(rid: str, rpath: Path) -> None:
+            nonlocal ok_count, err_count
+            try:
+                await fetch_repo(rid, rpath)
+                ok_count += 1
+            except GitError as exc:
+                err_count += 1
+                self._emit_log("WARN", "FETCH", str(exc), rpath.name)
+            await self._refresh_single_repo(rid)
+
+            # Verifica commits novos vindos do GitHub (idempotência via _notified_hashes)
+            incoming = await get_incoming_commits(rpath, limit=10)
+            fresh = [c for c in incoming if f"{rid}:{c['hash']}" not in self._notified_hashes]
+            for c in incoming:
+                self._notified_hashes.add(f"{rid}:{c['hash']}")
+
+            if fresh and notify and self._initialized_notifications and self.config.get("notifications_enabled", True):
+                top = fresh[0]
+                if len(fresh) == 1:
+                    body = f"{top['author']}: {top['subject']}"
+                else:
+                    body = f"{len(fresh)} novos commits — último: {top['subject']} ({top['author']})"
+                new_notifications.append((f"Atualização em {rpath.name}", body, rid))
+
+        try:
+            await asyncio.gather(
+                *(_worker(rid, rpath) for rid, (rpath, _) in list(self._repo_registry.items())),
+                return_exceptions=True,
+            )
+            self._initialized_notifications = True
+            self._last_fetch_at = datetime.now().strftime("%H:%M:%S")
+            await self._rebuild_timeline()
+        finally:
+            self._is_fetching = False
+            await self.broadcast_state()
+
+        if new_notifications and self.on_notify:
+            for title, body, rid in new_notifications[:3]:
+                try:
+                    self.on_notify(title, body, rid)
+                except Exception:
+                    pass
+            if len(new_notifications) > 3:
+                try:
+                    self.on_notify(
+                        "GitWatch — Mais atualizações",
+                        f"Outros {len(new_notifications) - 3} repositório(s) têm novos commits.",
+                        None,
+                    )
+                except Exception:
+                    pass
+
+        return {"ok": ok_count, "errors": err_count}
+
+    async def fetch_all(self) -> dict[str, Any]:
+        self._emit_log("INFO", "FETCH_ALL", "Verificando atualizações em todos os repositórios...")
+        result = await self._fetch_all_internal(notify=True)
+        self._emit_log("INFO", "FETCH_ALL", f"Concluído: {result['ok']} ok, {result['errors']} erro(s).")
+        return result
+
+    async def pull_all(self) -> dict[str, Any]:
+        targets = [rid for rid, st in self._repo_states.items() if st.get("behind", 0) > 0]
+        if not targets:
+            return {"pulled": 0, "errors": 0, "message": "Todos os repositórios já estão atualizados."}
+        pulled = 0
+        errors = 0
+        for rid in targets:
+            rpath, _ = self.resolve_repo(rid)
+            try:
+                await pull_repo(rid, rpath)
+                pulled += 1
+                self._emit_log("INFO", "PULL", "Atualizado com sucesso.", rpath.name)
+            except GitError as exc:
+                errors += 1
+                self._emit_log("ERROR", "PULL", str(exc), rpath.name)
+            await self._refresh_single_repo(rid)
+        await self._rebuild_timeline()
+        await self.broadcast_state()
+        return {"pulled": pulled, "errors": errors, "message": f"Pull concluído: {pulled} ok, {errors} erro(s)."}
+
+    # --- Ações por repositório ---
+    async def action_fetch_repo(self, repo_id: str) -> str:
+        rpath, _ = self.resolve_repo(repo_id)
+        msg = await fetch_repo(repo_id, rpath)
+        await self._refresh_single_repo(repo_id)
+        await self._rebuild_timeline()
+        await self.broadcast_state()
+        self._emit_log("INFO", "FETCH", msg, rpath.name)
+        return msg
+
+    async def action_pull_repo(self, repo_id: str) -> str:
+        rpath, _ = self.resolve_repo(repo_id)
+        msg = await pull_repo(repo_id, rpath)
+        await self._refresh_single_repo(repo_id)
+        await self._rebuild_timeline()
+        await self.broadcast_state()
+        self._emit_log("INFO", "PULL", msg, rpath.name)
+        return msg
+
+    async def action_push_repo(self, repo_id: str) -> str:
+        rpath, _ = self.resolve_repo(repo_id)
+        msg = await push_repo(repo_id, rpath)
+        await self._refresh_single_repo(repo_id)
+        await self._rebuild_timeline()
+        await self.broadcast_state()
+        self._emit_log("INFO", "PUSH", msg, rpath.name)
+        return msg
+
+    async def action_stage(self, repo_id: str, paths: list[str], stage_all: bool) -> None:
+        rpath, _ = self.resolve_repo(repo_id)
+        await stage_files(repo_id, rpath, paths, stage_all)
+        await self._refresh_single_repo(repo_id)
+        await self.broadcast_state()
+
+    async def action_unstage(self, repo_id: str, paths: list[str], unstage_all: bool) -> None:
+        rpath, _ = self.resolve_repo(repo_id)
+        await unstage_files(repo_id, rpath, paths, unstage_all)
+        await self._refresh_single_repo(repo_id)
+        await self.broadcast_state()
+
+    async def action_commit(self, repo_id: str, message: str, stage_all: bool, push_after: bool) -> dict[str, str]:
+        rpath, _ = self.resolve_repo(repo_id)
+        res = await commit_repo(repo_id, rpath, message, stage_all, push_after)
+        self._emit_log(
+            "INFO",
+            "COMMIT_PUSH" if push_after else "COMMIT",
+            f"Commit: {message[:80]}",
+            rpath.name,
+        )
+        await self._refresh_single_repo(repo_id)
+        await self._rebuild_timeline()
+        await self.broadcast_state()
+        return res
+
+    async def action_get_diff(self, repo_id: str, file_path: str | None = None, staged: bool = False) -> str:
+        rpath, _ = self.resolve_repo(repo_id)
+        return await get_file_diff(rpath, file_path, staged)
+
+    async def action_get_commits(self, repo_id: str, limit: int = 50) -> list[dict[str, Any]]:
+        rpath, _ = self.resolve_repo(repo_id)
+        return await get_repo_commits(repo_id, rpath.name, rpath, limit=limit, include_remote=True)
+
+    # --- Conta GitHub e Commit por IA ---
+    async def action_login_github(self, token: str) -> dict[str, Any]:
+        meta = await login_with_token(token)
+        self.config["github_account"] = meta
+        save_config(self.config)
+        self._emit_log("INFO", "ACCOUNT_LOGIN", f"Conta GitHub conectada: @{meta.get('login')}")
+        await self.broadcast_state()
+        return self.get_snapshot()
+
+    async def action_logout_github(self, clear_gcm: bool = False) -> dict[str, Any]:
+        prev_login = (self.config.get("github_account") or {}).get("login")
+        result = logout_github(clear_gcm=clear_gcm)
+        self.config["github_account"] = result["account"]
+        save_config(self.config)
+        self._emit_log(
+            "INFO",
+            "ACCOUNT_LOGOUT",
+            f"Conta GitHub desconectada{f' (@{prev_login})' if prev_login else ''}"
+            + (" (cache GCM limpo)." if result["gcm_cleared"] else "."),
+        )
+        await self.broadcast_state()
+        return self.get_snapshot()
+
+    async def action_update_ai(self, updates: dict[str, Any]) -> dict[str, Any]:
+        ai_cfg = dict(self.config.get("ai") or {})
+        provider = updates.get("provider") or ai_cfg.get("provider", "gemini")
+        if updates.get("provider") and updates["provider"] != ai_cfg.get("provider"):
+            ai_cfg["provider"] = updates["provider"]
+            if not updates.get("model"):
+                ai_cfg["model"] = DEFAULT_MODELS.get(provider, "gemini-2.5-flash")
+        if updates.get("model"):
+            ai_cfg["model"] = updates["model"].strip()
+        if updates.get("language"):
+            ai_cfg["language"] = updates["language"]
+        if updates.get("ollama_url"):
+            ai_cfg["ollama_url"] = updates["ollama_url"].strip()
+
+        if updates.get("remove_key"):
+            remove_ai_api_key(provider)
+            self._emit_log("INFO", "AI_CONFIG", f"Chave de API removida ({provider}).")
+        elif updates.get("api_key"):
+            save_ai_api_key(provider, updates["api_key"])
+            self._emit_log("INFO", "AI_CONFIG", f"Chave de API salva no cofre do Windows ({provider}).")
+
+        self.config["ai"] = ai_cfg
+        save_config(self.config)
+        await self.broadcast_state()
+        return self.get_snapshot()
+
+    async def action_generate_commit_message(self, repo_id: str) -> str:
+        rpath, _ = self.resolve_repo(repo_id)
+        status = self._repo_states.get(repo_id) or await get_repo_status(repo_id, rpath, str(rpath.parent))
+        files = list(status.get("files") or [])
+        if not files:
+            raise GitError("Não há arquivos alterados para gerar mensagem de commit.")
+
+        ai_cfg = self.config.get("ai") or {}
+        provider = ai_cfg.get("provider", "gemini")
+
+        # Coleta diff apenas dos arquivos seguros (evita enviar .env, chaves, etc. para nuvem)
+        chunks: list[str] = []
+        total_len = 0
+        for f in files[:25]:
+            fpath = f.get("path", "")
+            if provider != "ollama" and is_sensitive_file(fpath):
+                continue
+            if total_len >= 10000:
+                break
+            try:
+                part = await get_file_diff(rpath, fpath, staged=bool(f.get("staged")))
+                if part.strip():
+                    snippet = part[:3000]
+                    chunks.append(snippet)
+                    total_len += len(snippet)
+            except GitError:
+                continue
+
+        diff_text = "\n\n".join(chunks)
+        message = await generate_commit_message(rpath.name, files, diff_text, ai_cfg)
+        self._emit_log("INFO", "AI_COMMIT", f"Mensagem gerada via {provider}.", rpath.name)
+        return message
+
+    # --- Gerenciamento de pastas e configurações ---
+    async def add_folder(self, raw_path: str) -> dict[str, Any]:
+        folder = normalize_folder_path(raw_path)
+        folder_str = str(folder)
+        folders = list(self.config.get("watched_folders", []))
+        if folder_str.lower() not in {f.lower() for f in folders}:
+            folders.append(folder_str)
+            self.config["watched_folders"] = folders
+            save_config(self.config)
+            self._emit_log("INFO", "FOLDER_ADD", f"Pasta adicionada: {folder_str}")
+            self._watcher_restart.set()
+            await self.rescan_and_refresh(fetch_remote=True)
+        return self.get_snapshot()
+
+    async def remove_folder(self, raw_path: str) -> dict[str, Any]:
+        target = raw_path.strip().lower()
+        folders = [f for f in self.config.get("watched_folders", []) if f.strip().lower() != target]
+        self.config["watched_folders"] = folders
+        save_config(self.config)
+        self._emit_log("INFO", "FOLDER_REMOVE", f"Pasta removida: {raw_path}")
+        self._watcher_restart.set()
+        await self.rescan_and_refresh(fetch_remote=False)
+        return self.get_snapshot()
+
+    async def update_settings(self, updates: dict[str, Any]) -> dict[str, Any]:
+        changed = False
+        depth_changed = False
+        for key, value in updates.items():
+            if value is not None and self.config.get(key) != value:
+                self.config[key] = value
+                changed = True
+                if key == "scan_depth":
+                    depth_changed = True
+        if changed:
+            save_config(self.config)
+            self._emit_log("INFO", "SETTINGS", f"Configurações atualizadas: {', '.join(k for k, v in updates.items() if v is not None)}")
+            if depth_changed:
+                self._watcher_restart.set()
+                await self.rescan_and_refresh(fetch_remote=False)
+            else:
+                await self.broadcast_state()
+        return self.get_snapshot()
+
+    # --- Loops em background ---
+    async def _poll_loop(self) -> None:
+        # Primeiro fetch logo após subir a UI para já popular commits remotos
+        await asyncio.sleep(2.5)
+        if not self._stop_event.is_set() and self.config.get("auto_fetch_enabled", True) and not self.config.get("monitoring_paused", False):
+            await self._fetch_all_internal(notify=False)
+
+        while not self._stop_event.is_set():
+            interval = max(10, int(self.config.get("poll_interval_seconds", 45)))
+            try:
+                await asyncio.wait_for(self._stop_event.wait(), timeout=interval)
+                break
+            except asyncio.TimeoutError:
+                pass
+            if self.config.get("auto_fetch_enabled", True) and not self.config.get("monitoring_paused", False):
+                if self._repo_registry:
+                    await self._fetch_all_internal(notify=True)
+
+    async def _watch_loop(self) -> None:
+        """Observa alterações locais nas pastas monitoradas com debounce."""
+        while not self._stop_event.is_set():
+            self._watcher_restart.clear()
+            paths = [str(p) for p, _ in self._repo_registry.values() if p.exists()]
+            if not paths:
+                await self._watcher_restart.wait()
+                continue
+
+            def _watch_filter(_, raw_path: str) -> bool:
+                parts = Path(raw_path).parts
+                return not any(part in _WATCH_IGNORE_PARTS for part in parts)
+
+            try:
+                async for changes in awatch(
+                    *paths,
+                    watch_filter=_watch_filter,
+                    debounce=900,
+                    step=300,
+                    stop_event=self._watcher_restart,
+                ):
+                    if self._stop_event.is_set():
+                        break
+                    affected: set[str] = set()
+                    for _, changed_file in changes:
+                        cp = Path(changed_file).resolve()
+                        for rid, (rpath, _) in self._repo_registry.items():
+                            try:
+                                cp.relative_to(rpath.resolve())
+                                affected.add(rid)
+                                break
+                            except ValueError:
+                                continue
+                    if affected:
+                        await asyncio.gather(
+                            *(self._refresh_single_repo(rid) for rid in affected),
+                            return_exceptions=True,
+                        )
+                        await self.broadcast_state()
+            except asyncio.CancelledError:
+                break
+            except Exception as exc:
+                self._emit_log("WARN", "WATCHER", f"Watcher local reiniciando: {exc}")
+                await asyncio.sleep(2.0)

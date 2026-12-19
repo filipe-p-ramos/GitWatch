@@ -1,0 +1,29 @@
+# Python / ambiente virtual
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+
+# Frontend / Node
+frontend/node_modules/
+frontend/dist/
+*.tsbuildinfo
+
+# Dados locais, cache WebView2 (contém arquivos travados) e logs de auditoria
+data/
+logs/
+*.log
+
+# Segredos / variáveis de ambiente (nunca versionar)
+.env
+.env.*
+*.key
+*.pem
+
+# Artefatos temporários de build/sistema
+Thumbs.db
+desktop.ini
+.DS_Store
+*.tmp

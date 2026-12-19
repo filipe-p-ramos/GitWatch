@@ -1,0 +1,513 @@
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { ArrowDown, FolderPlus, RefreshCw } from "lucide-react";
+import { apiRequest, buildWsUrl, getDesktopBridge } from "./lib/api.js";
+import TitleBar from "./components/TitleBar.jsx";
+import RepoCard from "./components/RepoCard.jsx";
+import TimelineGraph from "./components/TimelineGraph.jsx";
+import TaskbarBar from "./components/TaskbarBar.jsx";
+import DiffDrawer from "./components/DiffDrawer.jsx";
+import SettingsDrawer from "./components/SettingsDrawer.jsx";
+
+export default function App() {
+  const [snapshot, setSnapshot] = useState({
+    config: { watched_folders: [], monitoring_paused: false, poll_interval_seconds: 45 },
+    repos: [],
+    timeline: [],
+    account: { mode: "system", connected: false },
+    ai: { provider: "gemini", model: "gemini-3.5-flash-lite", language: "pt-BR", key_configured: false },
+    summary: { total_repos: 0, behind_repos: 0, behind_commits: 0, dirty_repos: 0, ahead_repos: 0, is_fetching: false, last_fetch_at: null },
+    logs: [],
+  });
+  const [connected, setConnected] = useState(false);
+  const [mode, setMode] = useState("panel");
+  const [expandedRepos, setExpandedRepos] = useState({});
+  const [focusedRepoId, setFocusedRepoId] = useState(null);
+  const [timelineFilter, setTimelineFilter] = useState("all");
+  const [busyMap, setBusyMap] = useState({});
+  const [toast, setToast] = useState(null);
+  const [diffState, setDiffState] = useState(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+
+  const toastTimer = useRef(null);
+  const wsRef = useRef(null);
+  const reconnectTimer = useRef(null);
+
+  const showToast = useCallback((message, kind = "info") => {
+    setToast({ message, kind });
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(null), 3600);
+  }, []);
+
+  const setRepoBusy = useCallback((repoId, action) => {
+    setBusyMap((prev) => {
+      const next = { ...prev };
+      if (action) next[repoId] = action;
+      else delete next[repoId];
+      return next;
+    });
+  }, []);
+
+  // Conexão WebSocket com reconexão automática
+  useEffect(() => {
+    let active = true;
+    let attempt = 0;
+
+    const connect = () => {
+      if (!active) return;
+      try {
+        const ws = new WebSocket(buildWsUrl());
+        wsRef.current = ws;
+
+        ws.onopen = () => {
+          attempt = 0;
+          setConnected(true);
+        };
+
+        ws.onmessage = (event) => {
+          if (event.data === "pong") return;
+          try {
+            const msg = JSON.parse(event.data);
+            if (msg.type === "state" && msg.payload) {
+              setSnapshot(msg.payload);
+            } else if (msg.type === "log" && msg.payload) {
+              setSnapshot((prev) => ({
+                ...prev,
+                logs: [msg.payload, ...(prev.logs || [])].slice(0, 120),
+              }));
+            } else if (msg.type === "window_mode" && msg.payload) {
+              if (msg.payload.mode === "panel" || msg.payload.mode === "taskbar") {
+                setMode(msg.payload.mode);
+              }
+              if (msg.payload.focus_repo_id) {
+                const rid = msg.payload.focus_repo_id;
+                setFocusedRepoId(rid);
+                setExpandedRepos((prev) => ({ ...prev, [rid]: true }));
+                setTimelineFilter(rid);
+              }
+            }
+          } catch {
+            // Ignora payload malformado
+          }
+        };
+
+        ws.onclose = () => {
+          setConnected(false);
+          if (!active) return;
+          const delay = Math.min(8000, 700 * Math.pow(1.6, attempt++));
+          reconnectTimer.current = setTimeout(connect, delay);
+        };
+
+        ws.onerror = () => {
+          try {
+            ws.close();
+          } catch {
+            // noop
+          }
+        };
+      } catch {
+        setConnected(false);
+      }
+    };
+
+    connect();
+    const ping = setInterval(() => {
+      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+        wsRef.current.send("ping");
+      }
+    }, 25000);
+
+    return () => {
+      active = false;
+      clearInterval(ping);
+      if (reconnectTimer.current) clearTimeout(reconnectTimer.current);
+      if (wsRef.current) wsRef.current.close();
+    };
+  }, []);
+
+  // Expande automaticamente os primeiros projetos (até 4) quando chegam
+  useEffect(() => {
+    if (snapshot.repos.length > 0 && Object.keys(expandedRepos).length === 0) {
+      const initial = {};
+      snapshot.repos.slice(0, 4).forEach((r) => {
+        initial[r.id] = r.dirty_count > 0 || r.behind > 0 || snapshot.repos.length <= 2;
+      });
+      setExpandedRepos(initial);
+    }
+  }, [snapshot.repos, expandedRepos]);
+
+  const handleFetchAll = async () => {
+    try {
+      const res = await apiRequest("/api/actions/fetch-all", { method: "POST" });
+      showToast(`Fetch concluído: ${res.ok} ok${res.errors ? `, ${res.errors} erro(s)` : ""}.`, res.errors ? "error" : "success");
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  };
+
+  const handlePullAll = async () => {
+    try {
+      const res = await apiRequest("/api/actions/pull-all", { method: "POST" });
+      showToast(res.message, res.errors ? "error" : "success");
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  };
+
+  const handlePickFolder = async () => {
+    try {
+      const res = await apiRequest("/api/folders/pick", { method: "POST" });
+      if (!res.cancelled) {
+        if (res.state) setSnapshot(res.state);
+        showToast("Pasta adicionada e monitorada!", "success");
+      }
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  };
+
+  const handleRemoveFolder = async (folderPath) => {
+    try {
+      const state = await apiRequest("/api/folders", {
+        method: "DELETE",
+        body: JSON.stringify({ path: folderPath }),
+      });
+      setSnapshot(state);
+      showToast("Pasta removida do monitoramento.");
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  };
+
+  const handleUpdateSettings = async (updates) => {
+    try {
+      const state = await apiRequest("/api/settings", {
+        method: "PUT",
+        body: JSON.stringify(updates),
+      });
+      setSnapshot(state);
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  };
+
+  const handleRepoAction = async (repoId, action, label) => {
+    setRepoBusy(repoId, action);
+    try {
+      const res = await apiRequest(`/api/repos/${repoId}/${action}`, { method: "POST" });
+      showToast(res.message || `${label} concluído.`, "success");
+    } catch (err) {
+      showToast(err.message, "error");
+    } finally {
+      setRepoBusy(repoId, null);
+    }
+  };
+
+  const handleCommit = async (repoId, message, pushAfter) => {
+    setRepoBusy(repoId, "commit");
+    try {
+      const res = await apiRequest(`/api/repos/${repoId}/commit`, {
+        method: "POST",
+        body: JSON.stringify({ message, stage_all: true, push_after: pushAfter }),
+      });
+      showToast(res.message || "Commit criado!", "success");
+      return true;
+    } catch (err) {
+      showToast(err.message, "error");
+      return false;
+    } finally {
+      setRepoBusy(repoId, null);
+    }
+  };
+
+  const handleGenerateCommit = async (repoId) => {
+    setRepoBusy(repoId, "ai");
+    try {
+      const res = await apiRequest(`/api/repos/${repoId}/generate-commit`, {
+        method: "POST",
+      });
+      showToast("Mensagem gerada por IA!", "success");
+      return res.message;
+    } catch (err) {
+      showToast(err.message, "error");
+      return null;
+    } finally {
+      setRepoBusy(repoId, null);
+    }
+  };
+
+  const handleLoginGithub = async (token) => {
+    try {
+      const state = await apiRequest("/api/account/login", {
+        method: "POST",
+        body: JSON.stringify({ token }),
+      });
+      setSnapshot(state);
+      showToast(`Conta @${state.account?.login} conectada!`, "success");
+      return true;
+    } catch (err) {
+      showToast(err.message, "error");
+      return false;
+    }
+  };
+
+  const handleLogoutGithub = async (clearGcm) => {
+    try {
+      const state = await apiRequest("/api/account/logout", {
+        method: "POST",
+        body: JSON.stringify({ clear_gcm: clearGcm }),
+      });
+      setSnapshot(state);
+      showToast("Conta desconectada.");
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  };
+
+  const handleUpdateAI = async (payload) => {
+    try {
+      const state = await apiRequest("/api/ai/settings", {
+        method: "PUT",
+        body: JSON.stringify(payload),
+      });
+      setSnapshot(state);
+      showToast("Configuração de IA salva!", "success");
+      return true;
+    } catch (err) {
+      showToast(err.message, "error");
+      return false;
+    }
+  };
+
+  const handleToggleStage = async (repoId, file) => {
+    const endpoint = file.staged ? "unstage" : "stage";
+    try {
+      await apiRequest(`/api/repos/${repoId}/${endpoint}`, {
+        method: "POST",
+        body: JSON.stringify({ paths: [file.path], all: false }),
+      });
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  };
+
+  const handleOpenDiff = async (repoId, repoName, filePath, staged) => {
+    setDiffState({ repoName, filePath, text: "", loading: true });
+    try {
+      const q = new URLSearchParams();
+      if (filePath) q.set("path", filePath);
+      if (staged) q.set("staged", "true");
+      const res = await apiRequest(`/api/repos/${repoId}/diff?${q.toString()}`);
+      setDiffState({ repoName, filePath, text: res.diff, loading: false });
+    } catch (err) {
+      setDiffState({ repoName, filePath, text: `Erro: ${err.message}`, loading: false });
+    }
+  };
+
+  const switchWindowMode = (targetMode, focusRepoId = null) => {
+    const bridge = getDesktopBridge();
+    if (bridge) {
+      bridge.set_mode(targetMode, focusRepoId);
+    } else {
+      apiRequest("/api/window/mode", {
+        method: "POST",
+        body: JSON.stringify({ mode: targetMode, focus_repo_id: focusRepoId }),
+      }).catch(() => {});
+    }
+    if (targetMode === "panel" || targetMode === "taskbar") {
+      setMode(targetMode);
+      if (focusRepoId) {
+        setFocusedRepoId(focusRepoId);
+        setExpandedRepos((prev) => ({ ...prev, [focusRepoId]: true }));
+        setTimelineFilter(focusRepoId);
+      }
+    }
+  };
+
+  const handleMinimize = () => getDesktopBridge()?.minimize_window();
+  const handleHideTray = () => getDesktopBridge()?.hide_to_tray();
+  const handleQuit = () => getDesktopBridge()?.quit_app();
+  const handleOpenFolder = (repoId) => getDesktopBridge()?.open_repo_folder(repoId);
+  const handleOpenRemote = (repoId) => getDesktopBridge()?.open_repo_remote(repoId);
+
+  const { config, repos, timeline, account, ai, summary, logs } = snapshot;
+
+  const handleToggleTaskbarLock = () => {
+    const bridge = getDesktopBridge();
+    if (bridge?.toggle_taskbar_lock) {
+      bridge.toggle_taskbar_lock(null);
+    } else {
+      handleUpdateSettings({ taskbar_locked: !config.taskbar_locked });
+    }
+  };
+
+  const handleSnapTaskbar = () => {
+    const bridge = getDesktopBridge();
+    if (bridge?.snap_taskbar) {
+      bridge.snap_taskbar();
+    }
+  };
+
+  // Renderização compacta sobre a barra de tarefas (Task Bar Hero style)
+  if (mode === "taskbar") {
+    return (
+      <TaskbarBar
+        repos={repos}
+        isFetching={summary.is_fetching}
+        locked={Boolean(config.taskbar_locked)}
+        onFetchAll={handleFetchAll}
+        onPullRepo={(rid) => handleRepoAction(rid, "pull", "Pull")}
+        onExpandPanel={(rid) => switchWindowMode("panel", rid)}
+        onToggleLock={handleToggleTaskbarLock}
+        onSnapTaskbar={handleSnapTaskbar}
+      />
+    );
+  }
+
+  return (
+    <div className="app-shell">
+      <TitleBar
+        connected={connected}
+        isFetching={summary.is_fetching}
+        totalRepos={summary.total_repos}
+        onFetchAll={handleFetchAll}
+        onAddFolder={handlePickFolder}
+        onSwitchTaskbar={() => switchWindowMode("taskbar")}
+        onOpenSettings={() => setSettingsOpen((v) => !v)}
+        onMinimize={handleMinimize}
+        onHideTray={handleHideTray}
+      />
+
+      <div className="summary-bar">
+        <div className="summary-stats">
+          {summary.behind_repos > 0 ? (
+            <button
+              className="stat-pill behind"
+              onClick={handlePullAll}
+              title="Clique para baixar todos os projetos com novidade"
+            >
+              <ArrowDown size={11} /> {summary.behind_commits} novo(s)
+            </button>
+          ) : (
+            <span className="stat-pill ok">Remoto em dia</span>
+          )}
+          {summary.dirty_repos > 0 && (
+            <span className="stat-pill dirty">● {summary.dirty_repos} alterado(s)</span>
+          )}
+          {summary.ahead_repos > 0 && (
+            <span className="stat-pill ahead">↑ {summary.ahead_repos} p/ push</span>
+          )}
+        </div>
+
+        <div className="summary-btns">
+          {summary.behind_repos > 0 && (
+            <button className="chip-btn primary" onClick={handlePullAll}>
+              <ArrowDown size={11} /> Pull All
+            </button>
+          )}
+          <button
+            className="chip-btn"
+            onClick={handleFetchAll}
+            disabled={summary.is_fetching}
+          >
+            <RefreshCw size={11} className={summary.is_fetching ? "spin" : ""} /> Fetch
+          </button>
+        </div>
+      </div>
+
+      <main className="main-split">
+        <section className="repos-section">
+          <div className="section-header">
+            <span>Repositórios ({repos.length})</span>
+            <div className="section-header-right">
+              <button
+                className="chip-btn"
+                style={{ padding: "1px 6px", fontSize: 10.5 }}
+                onClick={handlePickFolder}
+              >
+                <FolderPlus size={11} /> Pasta
+              </button>
+            </div>
+          </div>
+
+          <div className="repos-scroll">
+            {repos.length === 0 ? (
+              <div className="empty-state">
+                <p>
+                  Escolha a pasta onde ficam seus projetos Git (ex: uma pasta com 4 projetos).
+                  O GitWatch descobre e monitora todos automaticamente em tempo real.
+                </p>
+                <button className="chip-btn primary" onClick={handlePickFolder}>
+                  <FolderPlus size={13} /> Selecionar Pasta de Projetos
+                </button>
+              </div>
+            ) : (
+              repos.map((repo) => (
+                <RepoCard
+                  key={repo.id}
+                  repo={repo}
+                  expanded={Boolean(expandedRepos[repo.id])}
+                  focused={focusedRepoId === repo.id}
+                  busyAction={busyMap[repo.id]}
+                  onToggleExpand={() => {
+                    setFocusedRepoId(repo.id);
+                    setExpandedRepos((prev) => ({ ...prev, [repo.id]: !prev[repo.id] }));
+                  }}
+                  onFetch={(rid) => handleRepoAction(rid, "fetch", "Fetch")}
+                  onPull={(rid) => handleRepoAction(rid, "pull", "Pull")}
+                  onPush={(rid) => handleRepoAction(rid, "push", "Push")}
+                  onCommit={handleCommit}
+                  onGenerateCommit={handleGenerateCommit}
+                  onOpenDiff={handleOpenDiff}
+                  onToggleStage={handleToggleStage}
+                  onOpenFolder={handleOpenFolder}
+                  onOpenRemote={handleOpenRemote}
+                />
+              ))
+            )}
+          </div>
+        </section>
+
+        <TimelineGraph
+          commits={timeline}
+          repos={repos}
+          selectedRepoId={timelineFilter}
+          onSelectRepo={setTimelineFilter}
+        />
+      </main>
+
+      <footer className={`statusbar ${config.monitoring_paused ? "paused" : ""}`}>
+        <div className="statusbar-left">
+          <span>
+            {config.monitoring_paused
+              ? "Monitoramento pausado"
+              : summary.is_fetching
+              ? "Verificando GitHub..."
+              : `Ativo · ciclo ${config.poll_interval_seconds}s`}
+          </span>
+        </div>
+        <div className="statusbar-right">
+          {summary.last_fetch_at && <span>Últ. sync {summary.last_fetch_at}</span>}
+        </div>
+      </footer>
+
+      {toast && <div className={`toast ${toast.kind}`}>{toast.message}</div>}
+
+      <DiffDrawer diffState={diffState} onClose={() => setDiffState(null)} />
+      <SettingsDrawer
+        open={settingsOpen}
+        config={config}
+        account={account}
+        ai={ai}
+        logs={logs}
+        onClose={() => setSettingsOpen(false)}
+        onPickFolder={handlePickFolder}
+        onRemoveFolder={handleRemoveFolder}
+        onUpdateSettings={handleUpdateSettings}
+        onLoginGithub={handleLoginGithub}
+        onLogoutGithub={handleLogoutGithub}
+        onUpdateAI={handleUpdateAI}
+        onQuit={handleQuit}
+      />
+    </div>
+  );
+}
