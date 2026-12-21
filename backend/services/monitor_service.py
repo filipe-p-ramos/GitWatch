@@ -173,6 +173,7 @@ class MonitorService:
         behind_commits = sum(int(r.get("behind", 0)) for r in repos)
         dirty_repos = sum(1 for r in repos if r.get("dirty_count", 0) > 0)
         ahead_repos = sum(1 for r in repos if r.get("ahead", 0) > 0)
+        ahead_commits = sum(int(r.get("ahead", 0)) for r in repos)
 
         return {
             "authenticated": True,
@@ -187,6 +188,7 @@ class MonitorService:
                 "behind_commits": behind_commits,
                 "dirty_repos": dirty_repos,
                 "ahead_repos": ahead_repos,
+                "ahead_commits": ahead_commits,
                 "is_fetching": self._is_fetching,
                 "last_fetch_at": self._last_fetch_at,
             },
@@ -379,6 +381,28 @@ class MonitorService:
         await self._rebuild_timeline()
         await self.broadcast_state()
         return {"pulled": pulled, "errors": errors, "message": f"Pull concluído: {pulled} ok, {errors} erro(s)."}
+
+    async def push_all(self) -> dict[str, Any]:
+        if not is_authenticated():
+            return {"pushed": 0, "errors": 0, "message": "Autenticação necessária."}
+        targets = [rid for rid, st in self._repo_states.items() if st.get("ahead", 0) > 0]
+        if not targets:
+            return {"pushed": 0, "errors": 0, "message": "Nenhum commit pendente para enviar."}
+        pushed = 0
+        errors = 0
+        for rid in targets:
+            rpath, _ = self.resolve_repo(rid)
+            try:
+                await push_repo(rid, rpath)
+                pushed += 1
+                self._emit_log("INFO", "PUSH", "Enviado (push) com sucesso.", rpath.name)
+            except GitError as exc:
+                errors += 1
+                self._emit_log("ERROR", "PUSH", str(exc), rpath.name)
+            await self._refresh_single_repo(rid)
+        await self._rebuild_timeline()
+        await self.broadcast_state()
+        return {"pushed": pushed, "errors": errors, "message": f"Push concluído: {pushed} ok, {errors} erro(s)."}
 
     # --- Ações por repositório ---
     async def action_fetch_repo(self, repo_id: str) -> str:

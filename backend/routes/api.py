@@ -154,6 +154,10 @@ def build_api_router(monitor: MonitorService, ws_manager: ConnectionManager) -> 
     async def pull_all() -> dict[str, object]:
         return await monitor.pull_all()
 
+    @router.post("/api/actions/push-all", dependencies=protected)
+    async def push_all() -> dict[str, object]:
+        return await monitor.push_all()
+
     @router.post("/api/folders", dependencies=protected)
     async def add_folder(body: FolderCreateRequest) -> dict[str, object]:
         try:

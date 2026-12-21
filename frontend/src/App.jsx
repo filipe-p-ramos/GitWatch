@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowDown, FolderPlus, RefreshCw } from "lucide-react";
+import { ArrowDown, ArrowUp, FolderPlus, RefreshCw } from "lucide-react";
 import { apiRequest, buildWsUrl, getDesktopBridge } from "./lib/api.js";
 import TitleBar from "./components/TitleBar.jsx";
 import RepoCard from "./components/RepoCard.jsx";
@@ -26,6 +26,7 @@ export default function App() {
   const [focusedRepoId, setFocusedRepoId] = useState(null);
   const [timelineFilter, setTimelineFilter] = useState("all");
   const [busyMap, setBusyMap] = useState({});
+  const [pushingAll, setPushingAll] = useState(false);
   const [toast, setToast] = useState(null);
   const [diffState, setDiffState] = useState(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -152,6 +153,19 @@ export default function App() {
       showToast(res.message, res.errors ? "error" : "success");
     } catch (err) {
       showToast(err.message, "error");
+    }
+  };
+
+  const handlePushAll = async () => {
+    if (pushingAll) return;
+    setPushingAll(true);
+    try {
+      const res = await apiRequest("/api/actions/push-all", { method: "POST" });
+      showToast(res.message, res.errors ? "error" : "success");
+    } catch (err) {
+      showToast(err.message, "error");
+    } finally {
+      setPushingAll(false);
     }
   };
 
@@ -430,7 +444,16 @@ export default function App() {
             <span className="stat-pill dirty">● {summary.dirty_repos} alterado(s)</span>
           )}
           {summary.ahead_repos > 0 && (
-            <span className="stat-pill ahead">↑ {summary.ahead_repos} p/ push</span>
+            <button
+              type="button"
+              className="stat-pill ahead"
+              onClick={handlePushAll}
+              disabled={pushingAll}
+              title={`Clique para enviar (Push All) ${summary.ahead_commits || summary.ahead_repos} commit(s) em ${summary.ahead_repos} projeto(s)`}
+            >
+              {pushingAll ? <RefreshCw size={11} className="spin" /> : <ArrowUp size={11} />}
+              {pushingAll ? "Enviando..." : `${summary.ahead_repos} p/ push`}
+            </button>
           )}
         </div>
 

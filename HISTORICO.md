@@ -176,3 +176,12 @@ Este documento registra as decisões de engenharia, marcos de entrega e evoluç�
   - `RepoCard.jsx`: auto-resize dinâmico da `<textarea>` (`28px` vazia; `48px`–`112px` quando preenchida).
   - `styles.css`: ajustes em `.commit-input-wrap`, `.commit-input.has-text` e alinhamento superior do botão `.ai-gen-btn`.
 - **Documentação Relacionada:** [doc/17_autoaltura_campo_commit.md](file:///c:/Users/filipe.ramos/Documents/Google%20Antigravity/GitWatch/doc/17_autoaltura_campo_commit.md)
+
+---
+
+### [2026-12-21] - Marco 18: Botão `Push All` na Barra de Resumo
+- **Status / Objetivo / Motivação:** Permitir enviar (push) todos os commits pendentes de todos os projetos com um único clique diretamente no indicador `↑ X p/ push`.
+- **Decisões Técnicas / Ações Realizadas:**
+  - `monitor_service.py` e `api.py`: adicionados `ahead_commits`, `MonitorService.push_all()` e rota autenticada `POST /api/actions/push-all`.
+  - `App.jsx` e `styles.css`: `.stat-pill.ahead` transformado em botão interativo com estado `Enviando...` e tooltip informativo.
+- **Documentação Relacionada:** [doc/18_botao_push_all_resumo.md](file:///c:/Users/filipe.ramos/Documents/Google%20Antigravity/GitWatch/doc/18_botao_push_all_resumo.md)
