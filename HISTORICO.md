@@ -167,3 +167,12 @@ Este documento registra as decisões de engenharia, marcos de entrega e evoluç�
   - `launcher.py`: adicionada `open_external_url()` com allowlist explícita de domínios HTTPS.
   - `SettingsDrawer.jsx` e `styles.css`: `<select>` dinâmico de modelos com botão `↻` de atualização e botão contextual para abrir a página oficial do provedor selecionado.
 - **Documentação Relacionada:** [doc/16_modelos_ia_dinamicos_e_links_chaves.md](file:///c:/Users/filipe.ramos/Documents/Google%20Antigravity/GitWatch/doc/16_modelos_ia_dinamicos_e_links_chaves.md)
+
+---
+
+### [2026-12-21] - Marco 17: Auto-Altura do Campo de Mensagem de Commit
+- **Status / Objetivo / Motivação:** Evitar corte visual da segunda linha em mensagens de commit geradas pela IA ou digitadas manualmente no `RepoCard`.
+- **Decisões Técnicas / Ações Realizadas:**
+  - `RepoCard.jsx`: auto-resize dinâmico da `<textarea>` (`28px` vazia; `48px`–`112px` quando preenchida).
+  - `styles.css`: ajustes em `.commit-input-wrap`, `.commit-input.has-text` e alinhamento superior do botão `.ai-gen-btn`.
+- **Documentação Relacionada:** [doc/17_autoaltura_campo_commit.md](file:///c:/Users/filipe.ramos/Documents/Google%20Antigravity/GitWatch/doc/17_autoaltura_campo_commit.md)

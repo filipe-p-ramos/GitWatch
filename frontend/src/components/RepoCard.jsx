@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -40,7 +40,19 @@ export default function RepoCard({
   onOpenRemote,
 }) {
   const [message, setMessage] = useState("");
+  const textareaRef = useRef(null);
   const isBusy = Boolean(busyAction);
+
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    if (!message) {
+      el.style.height = "28px";
+      return;
+    }
+    el.style.height = "auto";
+    el.style.height = `${Math.max(48, Math.min(112, el.scrollHeight))}px`;
+  }, [message, expanded]);
 
   const handleCommit = async (pushAfter) => {
     const trimmed = message.trim();
@@ -177,8 +189,9 @@ export default function RepoCard({
 
           <div className="commit-input-wrap">
             <textarea
-              className="commit-input"
-              rows={1}
+              ref={textareaRef}
+              className={`commit-input ${message ? "has-text" : ""}`}
+              rows={message ? 2 : 1}
               placeholder="Mensagem (Ctrl+Enter)"
               value={message}
               onChange={(e) => setMessage(e.target.value)}

@@ -463,11 +463,12 @@ select {
 .commit-input-wrap {
   position: relative;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   background: var(--bg-input);
   border: 1px solid var(--border-strong);
   border-radius: 4px;
-  padding-right: 3px;
+  padding: 2px 4px 2px 0;
+  gap: 2px;
 }
 
 .commit-input-wrap:focus-within {
@@ -485,10 +486,18 @@ select {
   outline: none;
   resize: none;
   min-height: 28px;
+  max-height: 112px;
+  line-height: 1.42;
+  overflow-y: auto;
   user-select: text;
 }
 
+.commit-input.has-text {
+  min-height: 48px;
+}
+
 .ai-gen-btn {
+  margin-top: 2px;
   border: 1px solid rgba(55, 148, 255, 0.38);
   background: rgba(55, 148, 255, 0.14);
   color: #7cc4ff;
