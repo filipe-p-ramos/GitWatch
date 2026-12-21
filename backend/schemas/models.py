@@ -61,11 +61,14 @@ class WindowModeRequest(BaseModel):
 
 
 class AccountLoginRequest(BaseModel):
-    token: str = Field(..., min_length=20, max_length=300)
+    token: str | None = Field(default=None, max_length=300)
+    use_saved: bool = False
+    save_to_env: bool = True
 
 
 class AccountLogoutRequest(BaseModel):
     clear_gcm: bool = False
+    remove_saved_token: bool = False
 
 
 class AISettingsRequest(BaseModel):
@@ -75,4 +78,10 @@ class AISettingsRequest(BaseModel):
     ollama_url: str | None = Field(default=None, max_length=200)
     api_key: str | None = Field(default=None, max_length=400)
     remove_key: bool = False
+
+
+class AIModelsRequest(BaseModel):
+    provider: Literal["gemini", "groq", "openai", "ollama"]
+    api_key: str | None = Field(default=None, max_length=400)
+    ollama_url: str | None = Field(default=None, max_length=200)
 

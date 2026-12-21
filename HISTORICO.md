@@ -99,3 +99,71 @@ Este documento registra as decisões de engenharia, marcos de entrega e evoluç�
   - Criado `.gitignore` na raiz excluindo `.venv/`, `__pycache__/`, `frontend/node_modules/`, `frontend/dist/`, `data/`, `logs/`, `.env`/chaves e temporários do Windows.
   - Garantido que `iniciar.bat` recria `.venv` e `frontend/dist` automaticamente em qualquer máquina que clonar o projeto.
 - **Documentação Relacionada:** [doc/09_gitignore_repositorio.md](file:///C:/Users/Filipe/Documents/Google%20Antigravity/GitWatch/doc/09_gitignore_repositorio.md)
+
+---
+
+### [2026-12-21] - Marco 10: Autenticação Efêmera na Inicialização e Suporte Multi-Monitor
+- **Status / Objetivo / Motivação:** Garantir que o GitWatch sempre inicie deslogado solicitando login (sem nenhuma credencial presa no app, em disco ou reaproveitada do sistema) e permitir arrastar/posicionar livremente a janela entre múltiplos monitores.
+- **Decisões Técnicas / Ações Realizadas:**
+  - `vault.py`, `config.py`, `account_service.py` e `git_service.py` refatorados para manter tokens exclusivamente em memória RAM na sessão ativa, purgar credenciais legadas `GitWatch:*` do Credential Manager, isolar `credential.helper=""` / `GCM_INTERACTIVE=never` e remover `github_account` do `config.json`.
+  - Adicionado bloqueio de rotas e monitoramento até login (`401` enquanto deslogado) e ativado `private_mode=True` no `pywebview`.
+  - Criado `LoginScreen.jsx` e atualizado `TitleBar.jsx`, `SettingsDrawer.jsx` e `App.jsx` para exigir login ao abrir e limpar estado ao deslogar.
+  - Refatorado `win32_utils.py` (`EnumDisplayMonitors`, `MonitorFromPoint`, `GetDpiForMonitor`, `Shell_SecondaryTrayWnd`) e `launcher.py` para arraste livre, encaixe e restauração de `panel_bounds` em qualquer monitor.
+- **Documentação Relacionada:** [doc/10_login_efemero_e_multimonitor.md](file:///c:/Users/filipe.ramos/Documents/Google%20Antigravity/GitWatch/doc/10_login_efemero_e_multimonitor.md)
+
+---
+
+### [2026-12-21] - Marco 11: Correção na Exclusão de Pastas Monitoradas
+- **Status / Objetivo / Motivação:** Permitir excluir qualquer pasta da lista de pastas monitoradas sem que caminhos longos escondam o botão de lixeira nem ocorram falhas de comparação de caminho ou de requisição `DELETE` com body.
+- **Decisões Técnicas / Ações Realizadas:**
+  - Ajustados `min-width: 0`, `overflow-x: hidden` e `flex-shrink: 0` em `styles.css` (`.drawer-body`, `.setting-card`, `.folder-item`, `.icon-btn`).
+  - Adicionado endpoint `POST /api/folders/remove` e suporte a query/body no `DELETE /api/folders` em `backend/routes/api.py`, com `App.jsx` e `SettingsDrawer.jsx` atualizados.
+  - Normalização de caminhos (`Path.resolve()`, case-insensitive e sem barra final) em `MonitorService.remove_folder()`.
+- **Documentação Relacionada:** [doc/11_correcao_exclusao_pastas_monitoradas.md](file:///c:/Users/filipe.ramos/Documents/Google%20Antigravity/GitWatch/doc/11_correcao_exclusao_pastas_monitoradas.md)
+
+---
+
+### [2026-12-21] - Marco 12: Persistência Local de Chaves de IA em `.env`
+- **Status / Objetivo / Motivação:** Evitar que o usuário precise reinserir sua chave de API de IA a cada abertura do GitWatch, mantendo total isolamento contra vazamento ao publicar ou compartilhar o repositório no GitHub.
+- **Decisões Técnicas / Ações Realizadas:**
+  - Adicionada leitura/gravação atômica em `.env` (`vault.py`: `GITWATCH_AI_KEY_GEMINI`, `GITWATCH_AI_KEY_GROQ`, `GITWATCH_AI_KEY_OPENAI`), protegido por `.gitignore`.
+  - Mantido o token de login GitHub exclusivamente em RAM (arranque sempre deslogado) e ocultados metadados de IA antes do login em `MonitorService.get_snapshot()`.
+  - Atualizada a aba **IA** em `SettingsDrawer.jsx`.
+- **Documentação Relacionada:** [doc/12_persistencia_chave_ia_env.md](file:///c:/Users/filipe.ramos/Documents/Google%20Antigravity/GitWatch/doc/12_persistencia_chave_ia_env.md)
+
+---
+
+### [2026-12-21] - Marco 13: Token GitHub Salvo Localmente no `.env` com Login Explícito
+- **Status / Objetivo / Motivação:** Permitir salvar também o token de login do GitHub localmente no `.env` (ignorado pelo `.gitignore`) e atualizar todos os textos da interface que antes mencionavam armazenamento apenas em memória RAM.
+- **Decisões Técnicas / Ações Realizadas:**
+  - `account_service.py`, `models.py`, `monitor_service.py` e `api.py` atualizados para suportar `GITWATCH_GITHUB_TOKEN` no `.env`, `login_with_saved_token()` e `POST /api/account/remove-saved-token`, mantendo o aplicativo deslogado até confirmação do usuário e sem expor o token ao frontend.
+  - `LoginScreen.jsx`, `SettingsDrawer.jsx` e `App.jsx` atualizados com textos fiéis ao armazenamento em `.env`, botão para entrar com o token salvo e opção de removê-lo do `.env`.
+- **Documentação Relacionada:** [doc/13_token_github_env_login.md](file:///c:/Users/filipe.ramos/Documents/Google%20Antigravity/GitWatch/doc/13_token_github_env_login.md)
+
+---
+
+### [2026-12-21] - Marco 14: Botões de Pasta e GitHub no Cabeçalho do Repositório
+- **Status / Objetivo / Motivação:** Facilitar o acesso rápido à pasta local e ao repositório no GitHub mesmo com o card recolhido, agrupando-os na barra de título de cada repositório junto aos botões de atualização.
+- **Decisões Técnicas / Ações Realizadas:**
+  - `RepoCard.jsx`: movidos `FolderOpen` e `ExternalLink` de `.repo-meta-line` para `.repo-actions` com `stopAnd()` e `type="button"`.
+  - `styles.css`: adicionado `.repo-actions-divider` entre os atalhos e `Fetch`/`Pull`/`Push`.
+- **Documentação Relacionada:** [doc/14_botoes_pasta_github_cabecalho_repo.md](file:///c:/Users/filipe.ramos/Documents/Google%20Antigravity/GitWatch/doc/14_botoes_pasta_github_cabecalho_repo.md)
+
+---
+
+### [2026-12-21] - Marco 15: Redesign da Tela de Login em Duas Etapas com Conta Salva
+- **Status / Objetivo / Motivação:** Tornar a tela inicial mais limpa e amigável, mostrando nome, `@login` e avatar da conta salva no `.env` com os botões **Entrar** e **Entrar com outra conta** (abrindo uma segunda visão para preencher o token).
+- **Decisões Técnicas / Ações Realizadas:**
+  - `account_service.py` e `monitor_service.py`: metadados de exibição (`GITWATCH_GITHUB_LOGIN`, `GITWATCH_GITHUB_NAME`, `GITWATCH_GITHUB_AVATAR`) salvos no `.env` local e aquecidos em background no boot (`warm_saved_profile_sync()`), sem iniciar sessão.
+  - `LoginScreen.jsx` e `styles.css`: duas telas distintas (escolha de conta salva / formulário de token com botão **Voltar**).
+- **Documentação Relacionada:** [doc/15_redesign_tela_login_conta_salva.md](file:///c:/Users/filipe.ramos/Documents/Google%20Antigravity/GitWatch/doc/15_redesign_tela_login_conta_salva.md)
+
+---
+
+### [2026-12-21] - Marco 16: Lista Dinâmica de Modelos de IA e Atalhos Diretos para Chaves
+- **Status / Objetivo / Motivação:** Evitar digitação manual e erros de versão no nome do modelo de IA e facilitar o acesso direto à página oficial de geração de chave de cada provedor (Gemini, Groq, OpenAI e Ollama).
+- **Decisões Técnicas / Ações Realizadas:**
+  - `ai_service.py`, `models.py`, `monitor_service.py` e `api.py`: criado endpoint autenticado `POST /api/ai/models` consultando as APIs ao vivo dos provedores (com fallback `SUGGESTED_MODELS`).
+  - `launcher.py`: adicionada `open_external_url()` com allowlist explícita de domínios HTTPS.
+  - `SettingsDrawer.jsx` e `styles.css`: `<select>` dinâmico de modelos com botão `↻` de atualização e botão contextual para abrir a página oficial do provedor selecionado.
+- **Documentação Relacionada:** [doc/16_modelos_ia_dinamicos_e_links_chaves.md](file:///c:/Users/filipe.ramos/Documents/Google%20Antigravity/GitWatch/doc/16_modelos_ia_dinamicos_e_links_chaves.md)

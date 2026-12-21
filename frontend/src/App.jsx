@@ -6,14 +6,16 @@ import RepoCard from "./components/RepoCard.jsx";
 import TimelineGraph from "./components/TimelineGraph.jsx";
 import TaskbarBar from "./components/TaskbarBar.jsx";
 import DiffDrawer from "./components/DiffDrawer.jsx";
+import LoginScreen from "./components/LoginScreen.jsx";
 import SettingsDrawer from "./components/SettingsDrawer.jsx";
 
 export default function App() {
   const [snapshot, setSnapshot] = useState({
+    authenticated: false,
     config: { watched_folders: [], monitoring_paused: false, poll_interval_seconds: 45 },
     repos: [],
     timeline: [],
-    account: { mode: "system", connected: false },
+    account: { mode: "logged_out", connected: false },
     ai: { provider: "gemini", model: "gemini-3.5-flash-lite", language: "pt-BR", key_configured: false },
     summary: { total_repos: 0, behind_repos: 0, behind_commits: 0, dirty_repos: 0, ahead_repos: 0, is_fetching: false, last_fetch_at: null },
     logs: [],
@@ -167,8 +169,8 @@ export default function App() {
 
   const handleRemoveFolder = async (folderPath) => {
     try {
-      const state = await apiRequest("/api/folders", {
-        method: "DELETE",
+      const state = await apiRequest("/api/folders/remove", {
+        method: "POST",
         body: JSON.stringify({ path: folderPath }),
       });
       setSnapshot(state);
@@ -235,29 +237,50 @@ export default function App() {
     }
   };
 
-  const handleLoginGithub = async (token) => {
+  const handleLoginGithub = async (payload) => {
+    const body = typeof payload === "string" ? { token: payload, save_to_env: true } : payload;
     try {
       const state = await apiRequest("/api/account/login", {
         method: "POST",
-        body: JSON.stringify({ token }),
+        body: JSON.stringify(body),
       });
       setSnapshot(state);
-      showToast(`Conta @${state.account?.login} conectada!`, "success");
-      return true;
+      showToast(`Sessão iniciada como @${state.account?.login}!`, "success");
+      return { ok: true };
     } catch (err) {
       showToast(err.message, "error");
-      return false;
+      return { ok: false, error: err.message };
     }
   };
 
-  const handleLogoutGithub = async (clearGcm) => {
+  const handleRemoveSavedToken = async () => {
+    try {
+      const state = await apiRequest("/api/account/remove-saved-token", { method: "POST" });
+      setSnapshot(state);
+      showToast("Token salvo removido do .env.");
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  };
+
+  const handleLogoutGithub = async (clearGcm = false, removeSavedToken = false) => {
     try {
       const state = await apiRequest("/api/account/logout", {
         method: "POST",
-        body: JSON.stringify({ clear_gcm: clearGcm }),
+        body: JSON.stringify({ clear_gcm: clearGcm, remove_saved_token: removeSavedToken }),
       });
+      setSettingsOpen(false);
+      setDiffState(null);
+      setExpandedRepos({});
+      setFocusedRepoId(null);
+      setTimelineFilter("all");
+      setMode("panel");
       setSnapshot(state);
-      showToast("Conta desconectada.");
+      showToast(
+        removeSavedToken
+          ? "Sessão encerrada e token removido do .env."
+          : "Sessão encerrada. Faça login para continuar."
+      );
     } catch (err) {
       showToast(err.message, "error");
     }
@@ -329,7 +352,8 @@ export default function App() {
   const handleOpenFolder = (repoId) => getDesktopBridge()?.open_repo_folder(repoId);
   const handleOpenRemote = (repoId) => getDesktopBridge()?.open_repo_remote(repoId);
 
-  const { config, repos, timeline, account, ai, summary, logs } = snapshot;
+  const { authenticated, config, repos, timeline, account, ai, summary, logs } = snapshot;
+  const isAuthed = Boolean(authenticated && account?.connected);
 
   const handleToggleTaskbarLock = () => {
     const bridge = getDesktopBridge();
@@ -347,8 +371,8 @@ export default function App() {
     }
   };
 
-  // Renderização compacta sobre a barra de tarefas (Task Bar Hero style)
-  if (mode === "taskbar") {
+  // Renderização compacta sobre a barra de tarefas (somente quando autenticado)
+  if (isAuthed && mode === "taskbar") {
     return (
       <TaskbarBar
         repos={repos}
@@ -367,15 +391,27 @@ export default function App() {
     <div className="app-shell">
       <TitleBar
         connected={connected}
+        authenticated={isAuthed}
+        account={account}
         isFetching={summary.is_fetching}
         totalRepos={summary.total_repos}
         onFetchAll={handleFetchAll}
         onAddFolder={handlePickFolder}
         onSwitchTaskbar={() => switchWindowMode("taskbar")}
         onOpenSettings={() => setSettingsOpen((v) => !v)}
+        onLogout={handleLogoutGithub}
         onMinimize={handleMinimize}
         onHideTray={handleHideTray}
       />
+
+      {!isAuthed ? (
+        <LoginScreen
+          account={account}
+          onLogin={handleLoginGithub}
+          onRemoveSavedToken={handleRemoveSavedToken}
+        />
+      ) : (
+        <>
 
       <div className="summary-bar">
         <div className="summary-stats">
@@ -490,8 +526,6 @@ export default function App() {
         </div>
       </footer>
 
-      {toast && <div className={`toast ${toast.kind}`}>{toast.message}</div>}
-
       <DiffDrawer diffState={diffState} onClose={() => setDiffState(null)} />
       <SettingsDrawer
         open={settingsOpen}
@@ -503,11 +537,15 @@ export default function App() {
         onPickFolder={handlePickFolder}
         onRemoveFolder={handleRemoveFolder}
         onUpdateSettings={handleUpdateSettings}
-        onLoginGithub={handleLoginGithub}
+        onLoginGithub={async (tok) => (await handleLoginGithub(tok)).ok}
         onLogoutGithub={handleLogoutGithub}
         onUpdateAI={handleUpdateAI}
         onQuit={handleQuit}
       />
+        </>
+      )}
+
+      {toast && <div className={`toast ${toast.kind}`}>{toast.message}</div>}
     </div>
   );
 }

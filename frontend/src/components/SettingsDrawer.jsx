@@ -1,19 +1,49 @@
 import React, { useEffect, useState } from "react";
 import {
+  ExternalLink,
   FolderPlus,
   KeyRound,
   LogOut,
+  RefreshCw,
   Sparkles,
   Trash2,
   User,
   X,
 } from "lucide-react";
+import { apiRequest, getDesktopBridge } from "../lib/api.js";
 
-const PROVIDER_MODELS = {
-  gemini: "gemini-3.5-flash-lite",
-  groq: "llama-3.3-70b-versatile",
-  openai: "gpt-4o-mini",
-  ollama: "llama3.2",
+const PROVIDER_META = {
+  gemini: {
+    defaultModel: "gemini-3.5-flash-lite",
+    keyUrl: "https://aistudio.google.com/apikey",
+    keyBtnLabel: "Gerar chave grátis no Google AI Studio",
+    placeholder: "Cole sua chave Gemini (AIza...)",
+  },
+  groq: {
+    defaultModel: "llama-3.3-70b-versatile",
+    keyUrl: "https://console.groq.com/keys",
+    keyBtnLabel: "Gerar chave grátis na Groq",
+    placeholder: "Cole sua chave Groq (gsk_...)",
+  },
+  openai: {
+    defaultModel: "gpt-4o-mini",
+    keyUrl: "https://platform.openai.com/api-keys",
+    keyBtnLabel: "Gerar chave na OpenAI",
+    placeholder: "Cole sua chave OpenAI (sk-...)",
+  },
+  ollama: {
+    defaultModel: "llama3.2",
+    keyUrl: "https://ollama.com/download",
+    keyBtnLabel: "Baixar Ollama (100% local / grátis)",
+    placeholder: "",
+  },
+};
+
+const FALLBACK_MODELS = {
+  gemini: [{ id: "gemini-3.5-flash-lite", label: "gemini-3.5-flash-lite (recomendado)" }],
+  groq: [{ id: "llama-3.3-70b-versatile", label: "llama-3.3-70b-versatile (recomendado)" }],
+  openai: [{ id: "gpt-4o-mini", label: "gpt-4o-mini (recomendado)" }],
+  ollama: [{ id: "llama3.2", label: "llama3.2" }],
 };
 
 export default function SettingsDrawer({
@@ -34,7 +64,9 @@ export default function SettingsDrawer({
   const [tab, setTab] = useState("general");
   const [ghToken, setGhToken] = useState("");
   const [clearGcm, setClearGcm] = useState(false);
+  const [removeSavedEnv, setRemoveSavedEnv] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
+  const [removingFolder, setRemovingFolder] = useState(null);
 
   const [aiProvider, setAiProvider] = useState(ai?.provider || "gemini");
   const [aiModel, setAiModel] = useState(ai?.model || "gemini-3.5-flash-lite");
@@ -42,15 +74,67 @@ export default function SettingsDrawer({
   const [aiOllamaUrl, setAiOllamaUrl] = useState(ai?.ollama_url || "http://127.0.0.1:11434");
   const [aiKey, setAiKey] = useState("");
   const [aiBusy, setAiBusy] = useState(false);
+  const [modelsList, setModelsList] = useState(FALLBACK_MODELS[ai?.provider || "gemini"]);
+  const [modelsSource, setModelsSource] = useState("suggested");
+  const [modelsNotice, setModelsNotice] = useState("");
+  const [modelsLoading, setModelsLoading] = useState(false);
+
+  const loadModels = async (targetProvider, overrideKey = "", overrideOllama = "") => {
+    setModelsLoading(true);
+    setModelsNotice("");
+    try {
+      const res = await apiRequest("/api/ai/models", {
+        method: "POST",
+        body: JSON.stringify({
+          provider: targetProvider,
+          api_key: overrideKey.trim() || undefined,
+          ollama_url: targetProvider === "ollama" ? (overrideOllama || aiOllamaUrl).trim() : undefined,
+        }),
+      });
+      const fetched = Array.isArray(res?.models) && res.models.length > 0
+        ? res.models
+        : FALLBACK_MODELS[targetProvider] || [];
+      setModelsList(fetched);
+      setModelsSource(res?.source || "suggested");
+      setModelsNotice(res?.notice || "");
+      // Se o modelo atual não existir na lista ao vivo do provedor, seleciona o primeiro disponível
+      setAiModel((curr) => {
+        if (fetched.some((m) => m.id === curr)) return curr;
+        return fetched[0]?.id || PROVIDER_META[targetProvider]?.defaultModel || curr;
+      });
+    } catch (err) {
+      setModelsList(FALLBACK_MODELS[targetProvider] || []);
+      setModelsSource("suggested");
+      setModelsNotice(err.message || "Não foi possível carregar os modelos.");
+    } finally {
+      setModelsLoading(false);
+    }
+  };
+
+  const openProviderPage = (url) => {
+    const bridge = getDesktopBridge();
+    if (bridge?.open_external_url) {
+      bridge.open_external_url(url);
+    } else {
+      window.open(url, "_blank", "noopener,noreferrer");
+    }
+  };
 
   useEffect(() => {
     if (ai) {
-      setAiProvider(ai.provider || "gemini");
-      setAiModel(ai.model || PROVIDER_MODELS[ai.provider] || "gemini-3.5-flash-lite");
+      const p = ai.provider || "gemini";
+      setAiProvider(p);
+      setAiModel(ai.model || PROVIDER_META[p]?.defaultModel || "gemini-3.5-flash-lite");
       setAiLang(ai.language || "pt-BR");
       setAiOllamaUrl(ai.ollama_url || "http://127.0.0.1:11434");
     }
   }, [ai]);
+
+  useEffect(() => {
+    if (open && tab === "ai") {
+      loadModels(aiProvider, aiKey, aiOllamaUrl);
+    }
+  }, [open, tab, aiProvider]);
 
   if (!open) return null;
 
@@ -59,7 +143,7 @@ export default function SettingsDrawer({
   const handleLogin = async () => {
     if (!ghToken.trim() || authBusy) return;
     setAuthBusy(true);
-    const ok = await onLoginGithub(ghToken.trim());
+    const ok = await onLoginGithub({ token: ghToken.trim(), save_to_env: true });
     setAuthBusy(false);
     if (ok) setGhToken("");
   };
@@ -67,21 +151,27 @@ export default function SettingsDrawer({
   const handleLogout = async () => {
     if (authBusy) return;
     setAuthBusy(true);
-    await onLogoutGithub(clearGcm);
+    await onLogoutGithub(clearGcm, removeSavedEnv);
     setAuthBusy(false);
   };
 
   const handleSaveAI = async () => {
     setAiBusy(true);
+    const typedKey = aiKey.trim();
     const ok = await onUpdateAI({
       provider: aiProvider,
-      model: aiModel.trim() || PROVIDER_MODELS[aiProvider],
+      model: aiModel.trim() || PROVIDER_META[aiProvider]?.defaultModel,
       language: aiLang,
       ollama_url: aiOllamaUrl.trim(),
-      api_key: aiKey.trim() || undefined,
+      api_key: typedKey || undefined,
     });
     setAiBusy(false);
-    if (ok) setAiKey("");
+    if (ok) {
+      setAiKey("");
+      if (typedKey) {
+        await loadModels(aiProvider, "", aiOllamaUrl);
+      }
+    }
   };
 
   const handleRemoveAIKey = async () => {
@@ -145,11 +235,20 @@ export default function SettingsDrawer({
                       {folder}
                     </span>
                     <button
+                      type="button"
                       className="icon-btn danger"
-                      title="Remover pasta"
-                      onClick={() => onRemoveFolder(folder)}
+                      title="Remover pasta da lista"
+                      disabled={removingFolder === folder}
+                      onClick={async () => {
+                        setRemovingFolder(folder);
+                        try {
+                          await onRemoveFolder(folder);
+                        } finally {
+                          setRemovingFolder(null);
+                        }
+                      }}
                     >
-                      <Trash2 size={12} />
+                      <Trash2 size={13} />
                     </button>
                   </div>
                 ))
@@ -278,18 +377,18 @@ export default function SettingsDrawer({
                         {account.name || account.login} (@{account.login})
                       </div>
                       <div style={{ fontSize: 11, color: "#a1a1aa" }}>
-                        Token no cofre do Windows ({account.token_masked})
+                        {account.mode === "env"
+                          ? `Token salvo no .env local (${account.token_masked})`
+                          : `Token ativo nesta sessão (${account.token_masked})`}
                       </div>
                     </>
                   ) : (
                     <>
                       <div style={{ fontWeight: 600 }}>
-                        Usando login do sistema (Git/SSH)
+                        Sessão desconectada
                       </div>
                       <div style={{ fontSize: 11, color: "#a1a1aa" }}>
-                        {account?.system_git_name
-                          ? `${account.system_git_name} ${account.system_git_email ? `<${account.system_git_email}>` : ""}`
-                          : "Nenhum autor global detectado"}
+                        Nenhuma credencial armazenada no aplicativo.
                       </div>
                     </>
                   )}
@@ -298,6 +397,16 @@ export default function SettingsDrawer({
 
               {account?.connected && (
                 <>
+                  {account?.has_saved_token && (
+                    <label className="setting-row" style={{ cursor: "pointer", fontSize: 11.5 }}>
+                      <span>Apagar também token salvo do arquivo .env</span>
+                      <input
+                        type="checkbox"
+                        checked={removeSavedEnv}
+                        onChange={(e) => setRemoveSavedEnv(e.target.checked)}
+                      />
+                    </label>
+                  )}
                   <label className="setting-row" style={{ cursor: "pointer", fontSize: 11.5 }}>
                     <span>Limpar também cache do Git Credential Manager</span>
                     <input
@@ -322,8 +431,8 @@ export default function SettingsDrawer({
               <h4>{account?.connected ? "Trocar de Conta GitHub" : "Conectar Conta GitHub"}</h4>
               <p style={{ fontSize: 11.3, color: "#a1a1aa" }}>
                 Use um <strong>Personal Access Token (PAT)</strong> com permissão <code>repo</code>.
-                O token é salvo <strong>criptografado no Cofre do Windows</strong> (nunca em texto puro
-                na pasta do app — ideal para compartilhar o GitWatch com amigos).
+                O token é salvo localmente no arquivo <code>.env</code> (ignorado pelo{" "}
+                <code>.gitignore</code>) e nunca é enviado para o GitHub.
               </p>
               <input
                 type="password"
@@ -338,12 +447,8 @@ export default function SettingsDrawer({
                 onClick={handleLogin}
                 disabled={!ghToken.trim() || authBusy}
               >
-                <KeyRound size={12} /> {authBusy ? "Validando..." : "Validar e Conectar Conta"}
+                <KeyRound size={12} /> {authBusy ? "Validando..." : "Validar e Trocar Conta"}
               </button>
-              <p style={{ fontSize: 10.8, color: "#71717a" }}>
-                Se não quiser logar aqui, pode deixar deslogado: o app reaproveita automaticamente
-                o login do seu Git Credential Manager ou chave SSH.
-              </p>
             </div>
           </div>
         )}
@@ -366,7 +471,11 @@ export default function SettingsDrawer({
                   onChange={(e) => {
                     const next = e.target.value;
                     setAiProvider(next);
-                    setAiModel(PROVIDER_MODELS[next] || "");
+                    setAiKey("");
+                    setAiModel(PROVIDER_META[next]?.defaultModel || "");
+                    setModelsList(FALLBACK_MODELS[next] || []);
+                    setModelsSource("suggested");
+                    setModelsNotice("");
                   }}
                 >
                   <option value="gemini">Google Gemini (Grátis)</option>
@@ -390,14 +499,51 @@ export default function SettingsDrawer({
 
               <div>
                 <div style={{ fontSize: 11, color: "#a1a1aa", marginBottom: 4 }}>Modelo</div>
-                <input
-                  type="text"
-                  className="text-input"
-                  value={aiModel}
-                  onChange={(e) => setAiModel(e.target.value)}
-                  placeholder={PROVIDER_MODELS[aiProvider]}
-                />
+                <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
+                  <select
+                    className="filter-select ai-model-select"
+                    value={aiModel}
+                    onChange={(e) => setAiModel(e.target.value)}
+                  >
+                    {!modelsList.some((m) => m.id === aiModel) && aiModel && (
+                      <option value={aiModel}>{aiModel} (atual)</option>
+                    )}
+                    {modelsList.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.label}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    title="Atualizar lista de modelos diretamente do provedor"
+                    onClick={() => loadModels(aiProvider, aiKey, aiOllamaUrl)}
+                    disabled={modelsLoading}
+                  >
+                    <RefreshCw size={13} className={modelsLoading ? "spin" : ""} />
+                  </button>
+                </div>
+                <div
+                  className={`ai-model-hint ${modelsSource === "live" ? "live" : ""}`}
+                >
+                  {modelsLoading
+                    ? "Buscando modelos disponíveis..."
+                    : modelsSource === "live"
+                    ? `${modelsList.length} modelo(s) carregado(s) da API do provedor.`
+                    : modelsNotice || "Exibindo modelos sugeridos."}
+                </div>
               </div>
+
+              <button
+                type="button"
+                className="chip-btn"
+                style={{ justifyContent: "center" }}
+                onClick={() => openProviderPage(PROVIDER_META[aiProvider]?.keyUrl)}
+              >
+                <ExternalLink size={12} />
+                {PROVIDER_META[aiProvider]?.keyBtnLabel}
+              </button>
 
               {aiProvider === "ollama" ? (
                 <div>
@@ -423,11 +569,7 @@ export default function SettingsDrawer({
                   <input
                     type="password"
                     className="text-input"
-                    placeholder={
-                      aiProvider === "gemini"
-                        ? "Chave grátis em aistudio.google.com/apikey"
-                        : "Cole sua API Key"
-                    }
+                    placeholder={PROVIDER_META[aiProvider]?.placeholder}
                     value={aiKey}
                     onChange={(e) => setAiKey(e.target.value)}
                   />
@@ -456,9 +598,10 @@ export default function SettingsDrawer({
               </div>
 
               <p style={{ fontSize: 10.7, color: "#71717a" }}>
-                Privacidade: arquivos sensíveis (<code>.env</code>, <code>*.key</code>,{" "}
-                <code>*.pem</code>, <code>credentials*</code>) são omitidos automaticamente
-                antes de enviar o diff para a nuvem.
+                Privacidade: sua chave de IA é salva localmente no arquivo <code>.env</code>{" "}
+                (ignorado pelo <code>.gitignore</code> — nunca enviado para o GitHub). Arquivos
+                sensíveis (<code>.env</code>, <code>*.key</code>, <code>*.pem</code>,{" "}
+                <code>credentials*</code>) são omitidos antes de enviar o diff.
               </p>
             </div>
           </div>

@@ -21,13 +21,14 @@ O programa abre diretamente como um aplicativo nativo do Windows (sem janela de 
 - **Painel Multi-Repositório:** Adicione uma pasta raiz (ex.: `C:\Projetos`) e o GitWatch encontra automaticamente todos os projetos Git lá dentro, exibindo todos lado a lado.
 - **Timeline Unificada em Tempo Real:** Veja pushes e commits de todos os projetos em ordem cronológica, com filtro por repositório e destaque pulsante para commits novos no GitHub ainda não baixados.
 - **Ações Diretas de Git:** `Fetch All`, `Pull All`, `Fetch`, `Pull`, `Push`, `Stage/Unstage`, `Commit` (`Ctrl+Enter`), `Commit & Push`, botão **Generate** (IA) e visualizador de `diff` colorido.
-- **Conta GitHub (Logar / Deslogar):** Na aba **Conta** em Configurações, conecte, troque ou desconecte sua conta usando um Personal Access Token (PAT) salvo criptografado no **Windows Credential Manager** — ideal para compartilhar o app com amigos.
+- **Login Obrigatório e Tokens Locais no `.env`:** O aplicativo sempre inicia deslogado solicitando login na tela de entrada (sem fallback silencioso para o Git Credential Manager). Tanto o token do GitHub (`GITWATCH_GITHUB_TOKEN`) quanto as chaves de IA podem ser salvos localmente no arquivo `.env`, que é bloqueado pelo `.gitignore` e nunca vai para o GitHub.
+- **Commit por IA com Chave Local em `.env`:** Na aba **IA**, configure **Google Gemini**, **Groq**, **OpenAI** ou **Ollama** local. Sua chave de IA é salva automaticamente no arquivo local `.env` (ignorado pelo `.gitignore`, nunca enviado ao GitHub).
+- **Suporte Multi-Monitor:** Arraste livremente o painel ou a barra entre quaisquer monitores conectados (inclusive com resoluções e DPIs diferentes); o GitWatch lembra o monitor escolhido e encaixa na barra de tarefas correspondente.
 - **Commit por IA (Chave Própria):** Na aba **IA**, configure **Google Gemini** (plano grátis), **Groq** (plano grátis), **OpenAI** ou **Ollama** (100% local/offline). Arquivos sensíveis (`.env`, `*.key`, `*.pem`, `credentials*`) são omitidos automaticamente antes do envio.
 - **Ícone Próprio na Barra de Tarefas:** Identidade própria (`GitWatch.Desktop.App.1`) e ícone `assets/gitwatch.ico` multi-resolução (não exibe o ícone padrão do Python).
 - **Modo Barra (Taskbar Overlay):** Clique no ícone de barra inferior no topo da janela para transformar o GitWatch em uma faixa fina sempre no topo, posicionada logo acima ou por cima da barra de tarefas do Windows. Arraste pela alça à esquerda para posicionar onde preferir.
 - **Bandeja do Sistema (System Tray):** Fechar no `X` apenas oculta o app perto do relógio, onde ele continua vigiando silenciosamente com selo vermelho indicando quantos projetos têm novidades no GitHub.
 - **Notificações Nativas do Windows (Toast):** Avisa automaticamente quando novos commits chegam no remoto (sem repetir alertas já notificados).
-- **Zero Tokens em Texto Puro:** Reaproveita o login já existente do seu **Git Credential Manager** ou **SSH**.
 
 ---
 

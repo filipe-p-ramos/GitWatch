@@ -147,6 +147,7 @@ select {
 .icon-btn {
   width: 26px;
   height: 26px;
+  flex-shrink: 0;
   border: none;
   background: transparent;
   color: var(--text-secondary);
@@ -440,8 +441,16 @@ select {
 }
 
 .repo-actions .icon-btn {
-  width: 22px;
+  width: 21px;
   height: 22px;
+}
+
+.repo-actions-divider {
+  width: 1px;
+  height: 13px;
+  background: var(--border-strong);
+  margin: 0 3px;
+  flex-shrink: 0;
 }
 
 .repo-body {
@@ -915,6 +924,7 @@ select {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overflow-x: hidden;
   padding: 10px 12px;
   display: flex;
   flex-direction: column;
@@ -957,6 +967,8 @@ select {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  min-width: 0;
+  width: 100%;
 }
 
 .setting-card h4 {
@@ -971,6 +983,7 @@ select {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  min-width: 0;
 }
 
 .folder-item {
@@ -982,6 +995,9 @@ select {
   border-radius: 4px;
   background: var(--bg-input);
   font-size: 11.5px;
+  min-width: 0;
+  width: 100%;
+  overflow: hidden;
 }
 
 .folder-path {
@@ -1155,4 +1171,237 @@ select {
 .tb-controls .icon-btn {
   width: 21px;
   height: 22px;
+}
+
+/* ================================
+   TELA DE LOGIN / SESSAO EFEMERA
+   ================================ */
+.user-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px 2px 4px;
+  border-radius: 99px;
+  background: rgba(55, 148, 255, 0.12);
+  border: 1px solid rgba(55, 148, 255, 0.28);
+  color: #cfe7ff;
+  font-size: 10.5px;
+  font-weight: 600;
+  max-width: 118px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.user-pill-avatar {
+  width: 15px;
+  height: 15px;
+  border-radius: 99px;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.login-screen {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px 18px;
+  overflow-y: auto;
+  background: radial-gradient(circle at top, rgba(55, 148, 255, 0.08), transparent 60%);
+}
+
+.login-card {
+  width: 100%;
+  max-width: 360px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  padding: 20px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+}
+
+.login-icon-wrap {
+  width: 42px;
+  height: 42px;
+  border-radius: 10px;
+  background: rgba(55, 148, 255, 0.14);
+  border: 1px solid rgba(55, 148, 255, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0 auto;
+}
+
+.login-title {
+  font-size: 16px;
+  font-weight: 700;
+  text-align: center;
+  color: var(--text-primary);
+}
+
+.login-subtitle {
+  font-size: 11.8px;
+  color: var(--text-secondary);
+  text-align: center;
+  line-height: 1.48;
+}
+
+.login-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.login-field label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.login-error {
+  font-size: 11.3px;
+  color: #fecaca;
+  background: rgba(239, 68, 68, 0.16);
+  border: 1px solid rgba(239, 68, 68, 0.4);
+  border-radius: 6px;
+  padding: 7px 9px;
+}
+
+.login-submit,
+.login-helper-btn {
+  width: 100%;
+  justify-content: center;
+  padding: 8px 10px;
+  font-size: 12px;
+}
+
+.saved-token-box {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.saved-account-card {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 11px 10px;
+  border-radius: 8px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-strong);
+  min-width: 0;
+}
+
+.saved-account-avatar,
+.saved-account-avatar-fallback {
+  width: 42px;
+  height: 42px;
+  border-radius: 99px;
+  flex-shrink: 0;
+}
+
+.saved-account-avatar {
+  object-fit: cover;
+  border: 1px solid rgba(55, 148, 255, 0.45);
+}
+
+.saved-account-avatar-fallback {
+  background: rgba(55, 148, 255, 0.14);
+  color: var(--accent-bright);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.saved-account-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.saved-account-name {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.saved-account-handle {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.login-back-btn {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: transparent;
+  border: none;
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  padding: 2px 4px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.login-back-btn:hover {
+  color: var(--text-primary);
+  background: var(--bg-hover);
+}
+
+.login-checkbox {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  font-size: 11px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  line-height: 1.38;
+}
+
+.login-checkbox input {
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+
+.ai-model-select {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  padding: 5px 7px;
+  font-size: 11.5px;
+}
+
+.ai-model-hint {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  margin-top: 3px;
+  line-height: 1.35;
+}
+
+.ai-model-hint.live {
+  color: #86efac;
+}
+
+.login-security-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  font-size: 10.8px;
+  color: var(--text-muted);
+  background: rgba(34, 197, 94, 0.08);
+  border: 1px solid rgba(34, 197, 94, 0.2);
+  border-radius: 6px;
+  padding: 8px 9px;
+  line-height: 1.42;
 }

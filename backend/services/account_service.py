@@ -3,14 +3,33 @@ from __future__ import annotations
 import asyncio
 import json
 import subprocess
+import threading
 import urllib.error
 import urllib.request
 from typing import Any
 
-from backend.core.vault import delete_secret, get_secret, mask_secret, set_secret
+from backend.core.vault import (
+    clear_all_secrets,
+    delete_env_secret,
+    delete_secret,
+    get_env_secret,
+    get_secret,
+    mask_secret,
+    set_env_secret,
+    set_secret,
+)
 
 GITHUB_TOKEN_KEY = "github_token"
+GITHUB_ENV_KEY = "GITWATCH_GITHUB_TOKEN"
+GITHUB_ENV_LOGIN = "GITWATCH_GITHUB_LOGIN"
+GITHUB_ENV_NAME = "GITWATCH_GITHUB_NAME"
+GITHUB_ENV_AVATAR = "GITWATCH_GITHUB_AVATAR"
+GITHUB_ENV_FALLBACKS = ("GITHUB_TOKEN",)
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+_account_lock = threading.Lock()
+_active_account: dict[str, Any] | None = None
+_profile_warmed = False
 
 
 class AccountError(RuntimeError):
@@ -46,45 +65,122 @@ def _fetch_github_user_sync(token: str) -> dict[str, Any]:
     }
 
 
-def _read_global_git_identity() -> dict[str, str | None]:
-    def _cfg(key: str) -> str | None:
-        try:
-            proc = subprocess.run(
-                ["git", "config", "--global", "--get", key],
-                capture_output=True,
-                text=True,
-                timeout=5,
-                creationflags=CREATE_NO_WINDOW,
-            )
-            if proc.returncode == 0 and proc.stdout.strip():
-                return proc.stdout.strip()
-        except Exception:
-            pass
-        return None
-
-    return {"name": _cfg("user.name"), "email": _cfg("user.email")}
+def _get_saved_token() -> str | None:
+    return get_env_secret(GITHUB_ENV_KEY, GITHUB_ENV_FALLBACKS)
 
 
-async def login_with_token(raw_token: str) -> dict[str, Any]:
+def _save_profile_metadata(user: dict[str, Any]) -> None:
+    if user.get("login"):
+        set_env_secret(GITHUB_ENV_LOGIN, str(user["login"]))
+    if user.get("name"):
+        set_env_secret(GITHUB_ENV_NAME, str(user["name"]))
+    if user.get("avatar_url"):
+        set_env_secret(GITHUB_ENV_AVATAR, str(user["avatar_url"]))
+
+
+def _read_saved_profile_metadata() -> dict[str, str | None]:
+    return {
+        "login": get_env_secret(GITHUB_ENV_LOGIN),
+        "name": get_env_secret(GITHUB_ENV_NAME),
+        "avatar_url": get_env_secret(GITHUB_ENV_AVATAR),
+    }
+
+
+def warm_saved_profile_sync() -> bool:
+    """
+    Se já houver token salvo no .env sem nome/login/avatar gravados ainda,
+    consulta apenas os metadados de exibição (sem iniciar sessão).
+    Retorna True se atualizou o perfil.
+    """
+    global _profile_warmed
+    if _profile_warmed:
+        return False
+    _profile_warmed = True
+    saved = _get_saved_token()
+    if not saved:
+        return False
+    meta = _read_saved_profile_metadata()
+    if meta.get("login") and meta.get("avatar_url"):
+        return False
+    try:
+        user = _fetch_github_user_sync(saved)
+        _save_profile_metadata(user)
+        return True
+    except Exception:
+        return False
+
+
+def is_authenticated() -> bool:
+    """Retorna True somente se houver uma sessão autenticada ativa nesta execução."""
+    with _account_lock:
+        return bool(_active_account and get_secret(GITHUB_TOKEN_KEY))
+
+
+def reset_session_account() -> None:
+    """
+    Garante estado inicial sempre deslogado e limpa resquícios legados do Windows Credential Manager,
+    preservando o arquivo local .env (ignorado pelo .gitignore).
+    """
+    global _active_account
+    with _account_lock:
+        _active_account = None
+    clear_all_secrets()
+
+
+async def login_with_token(raw_token: str, save_to_env: bool = True) -> dict[str, Any]:
+    global _active_account
     token = raw_token.strip()
     if len(token) < 20 or any(ch.isspace() for ch in token):
         raise AccountError("Formato de token GitHub inválido.")
 
     user = await asyncio.to_thread(_fetch_github_user_sync, token)
     if not set_secret(GITHUB_TOKEN_KEY, token, username=user["login"] or "github"):
-        raise AccountError("Falha ao salvar o token no Gerenciador de Credenciais do Windows.")
+        raise AccountError("Falha ao ativar sessão.")
 
-    return {
-        "mode": "token",
+    saved_in_env = False
+    if save_to_env:
+        saved_in_env = set_env_secret(GITHUB_ENV_KEY, token)
+        if not saved_in_env:
+            raise AccountError("Falha ao salvar o token no arquivo local .env.")
+        _save_profile_metadata(user)
+    elif _get_saved_token() == token:
+        _save_profile_metadata(user)
+
+    meta = {
+        "mode": "env" if saved_in_env or _get_saved_token() == token else "session",
         "login": user["login"],
         "name": user["name"],
         "email": user["email"],
         "avatar_url": user["avatar_url"],
     }
+    with _account_lock:
+        _active_account = meta
+    return dict(meta)
 
 
-def logout_github(clear_gcm: bool = False) -> dict[str, Any]:
+async def login_with_saved_token() -> dict[str, Any]:
+    saved = _get_saved_token()
+    if not saved:
+        raise AccountError("Nenhum token salvo encontrado no arquivo .env.")
+    return await login_with_token(saved, save_to_env=False)
+
+
+def remove_saved_github_token() -> bool:
+    removed = delete_env_secret(GITHUB_ENV_KEY)
+    for fb in GITHUB_ENV_FALLBACKS:
+        removed = delete_env_secret(fb) or removed
+    delete_env_secret(GITHUB_ENV_LOGIN)
+    delete_env_secret(GITHUB_ENV_NAME)
+    delete_env_secret(GITHUB_ENV_AVATAR)
+    return removed
+
+
+def logout_github(clear_gcm: bool = False, remove_saved_token: bool = False) -> dict[str, Any]:
+    global _active_account
+    with _account_lock:
+        _active_account = None
     delete_secret(GITHUB_TOKEN_KEY)
+    env_removed = remove_saved_github_token() if remove_saved_token else False
     gcm_cleared = False
     if clear_gcm:
         try:
@@ -100,14 +196,9 @@ def logout_github(clear_gcm: bool = False) -> dict[str, Any]:
         except Exception:
             gcm_cleared = False
     return {
-        "account": {
-            "mode": "system",
-            "login": None,
-            "name": None,
-            "email": None,
-            "avatar_url": None,
-        },
+        "account": get_account_public_status(),
         "gcm_cleared": gcm_cleared,
+        "env_removed": env_removed,
     }
 
 
@@ -115,31 +206,40 @@ def get_active_github_token() -> str | None:
     return get_secret(GITHUB_TOKEN_KEY)
 
 
-def get_account_public_status(config: dict[str, Any]) -> dict[str, Any]:
-    """Retorna apenas metadados seguros da conta (nunca expõe o token real)."""
-    stored = get_secret(GITHUB_TOKEN_KEY)
-    meta = config.get("github_account", {}) if isinstance(config, dict) else {}
-    identity = _read_global_git_identity()
-    if stored and meta.get("mode") == "token":
+def get_account_public_status(config: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Retorna apenas metadados seguros da sessão/token salvo (nunca expõe o token real)."""
+    active = get_secret(GITHUB_TOKEN_KEY)
+    saved = _get_saved_token()
+    saved_meta = _read_saved_profile_metadata() if saved else {}
+    with _account_lock:
+        meta = dict(_active_account) if _active_account else None
+
+    if active and meta:
         return {
-            "mode": "token",
+            "mode": "env" if saved and saved == active else "session",
             "connected": True,
             "login": meta.get("login"),
             "name": meta.get("name"),
-            "email": meta.get("email") or identity.get("email"),
+            "email": meta.get("email"),
             "avatar_url": meta.get("avatar_url"),
-            "token_masked": mask_secret(stored),
-            "system_git_name": identity.get("name"),
-            "system_git_email": identity.get("email"),
+            "token_masked": mask_secret(active),
+            "has_saved_token": bool(saved),
+            "saved_token_masked": mask_secret(saved),
+            "saved_login": saved_meta.get("login"),
+            "saved_name": saved_meta.get("name"),
+            "saved_avatar_url": saved_meta.get("avatar_url"),
         }
     return {
-        "mode": "system",
+        "mode": "logged_out",
         "connected": False,
         "login": None,
-        "name": identity.get("name"),
-        "email": identity.get("email"),
+        "name": None,
+        "email": None,
         "avatar_url": None,
         "token_masked": None,
-        "system_git_name": identity.get("name"),
-        "system_git_email": identity.get("email"),
+        "has_saved_token": bool(saved),
+        "saved_token_masked": mask_secret(saved),
+        "saved_login": saved_meta.get("login"),
+        "saved_name": saved_meta.get("name"),
+        "saved_avatar_url": saved_meta.get("avatar_url"),
     }

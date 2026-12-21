@@ -8,6 +8,7 @@ from backend.core.security import require_session_token, verify_token_value
 from backend.schemas.models import (
     AccountLoginRequest,
     AccountLogoutRequest,
+    AIModelsRequest,
     AISettingsRequest,
     CommitRequest,
     FolderCreateRequest,
@@ -16,7 +17,7 @@ from backend.schemas.models import (
     StageRequest,
     WindowModeRequest,
 )
-from backend.services.account_service import AccountError
+from backend.services.account_service import AccountError, is_authenticated
 from backend.services.ai_service import AIError
 from backend.services.git_service import GitError
 from backend.services.monitor_service import MonitorService
@@ -35,9 +36,17 @@ def build_api_router(monitor: MonitorService, ws_manager: ConnectionManager) -> 
             "repos": len(monitor._repo_registry),
         }
 
-    protected = [Depends(require_session_token)]
+    async def require_authenticated() -> None:
+        if not is_authenticated():
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Sessão não autenticada. Faça login com sua conta GitHub primeiro.",
+            )
 
-    @router.get("/api/state", dependencies=protected)
+    session_only = [Depends(require_session_token)]
+    protected = [Depends(require_session_token), Depends(require_authenticated)]
+
+    @router.get("/api/state", dependencies=session_only)
     async def get_state() -> dict[str, object]:
         return monitor.get_snapshot()
 
@@ -153,7 +162,17 @@ def build_api_router(monitor: MonitorService, ws_manager: ConnectionManager) -> 
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @router.delete("/api/folders", dependencies=protected)
-    async def remove_folder(body: FolderDeleteRequest) -> dict[str, object]:
+    async def remove_folder(
+        body: FolderDeleteRequest | None = None,
+        path: str | None = Query(default=None, min_length=2, max_length=500),
+    ) -> dict[str, object]:
+        target = body.path if body else path
+        if not target:
+            raise HTTPException(status_code=400, detail="Informe o caminho da pasta a remover.")
+        return await monitor.remove_folder(target)
+
+    @router.post("/api/folders/remove", dependencies=protected)
+    async def remove_folder_post(body: FolderDeleteRequest) -> dict[str, object]:
         return await monitor.remove_folder(body.path)
 
     @router.post("/api/folders/pick", dependencies=protected)
@@ -175,22 +194,33 @@ def build_api_router(monitor: MonitorService, ws_manager: ConnectionManager) -> 
     async def update_settings(body: SettingsUpdateRequest) -> dict[str, object]:
         return await monitor.update_settings(body.model_dump(exclude_none=True))
 
-    @router.post("/api/window/mode", dependencies=protected)
+    @router.post("/api/window/mode", dependencies=session_only)
     async def change_window_mode(body: WindowModeRequest) -> dict[str, str]:
         if monitor.on_window_mode:
             monitor.on_window_mode(body.mode, body.focus_repo_id)
         return {"mode": body.mode}
 
-    @router.post("/api/account/login", dependencies=protected)
+    @router.post("/api/account/login", dependencies=session_only)
     async def account_login(body: AccountLoginRequest) -> dict[str, object]:
         try:
-            return await monitor.action_login_github(body.token)
-        except AccountError as exc:
+            return await monitor.action_login_github(
+                token=body.token,
+                use_saved=body.use_saved,
+                save_to_env=body.save_to_env,
+            )
+        except (AccountError, ValueError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    @router.post("/api/account/logout", dependencies=protected)
+    @router.post("/api/account/logout", dependencies=session_only)
     async def account_logout(body: AccountLogoutRequest) -> dict[str, object]:
-        return await monitor.action_logout_github(clear_gcm=body.clear_gcm)
+        return await monitor.action_logout_github(
+            clear_gcm=body.clear_gcm,
+            remove_saved_token=body.remove_saved_token,
+        )
+
+    @router.post("/api/account/remove-saved-token", dependencies=session_only)
+    async def account_remove_saved_token() -> dict[str, object]:
+        return await monitor.action_remove_saved_github_token()
 
     @router.put("/api/ai/settings", dependencies=protected)
     async def update_ai_settings(body: AISettingsRequest) -> dict[str, object]:
@@ -198,6 +228,14 @@ def build_api_router(monitor: MonitorService, ws_manager: ConnectionManager) -> 
             return await monitor.action_update_ai(body.model_dump(exclude_none=True))
         except AIError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @router.post("/api/ai/models", dependencies=protected)
+    async def list_ai_models(body: AIModelsRequest) -> dict[str, object]:
+        return await monitor.action_list_ai_models(
+            provider=body.provider,
+            api_key=body.api_key,
+            ollama_url=body.ollama_url,
+        )
 
     @router.post("/api/repos/{repo_id}/generate-commit", dependencies=protected)
     async def repo_generate_commit(repo_id: str) -> dict[str, str]:

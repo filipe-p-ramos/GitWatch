@@ -10,14 +10,20 @@ from backend.core.audit import get_recent_logs, log_event
 from backend.core.config import load_config, normalize_folder_path, save_config
 from backend.services.account_service import (
     get_account_public_status,
+    is_authenticated,
+    login_with_saved_token,
     login_with_token,
     logout_github,
+    remove_saved_github_token,
+    reset_session_account,
+    warm_saved_profile_sync,
 )
 from backend.services.ai_service import (
     DEFAULT_MODELS,
     generate_commit_message,
     get_ai_public_status,
     is_sensitive_file,
+    list_available_models,
     remove_ai_api_key,
     save_ai_api_key,
 )
@@ -60,6 +66,7 @@ class MonitorService:
     """
 
     def __init__(self, ws_manager: ConnectionManager) -> None:
+        reset_session_account()
         self.ws = ws_manager
         self.config: dict[str, Any] = load_config()
         self._repo_registry: dict[str, tuple[Path, str]] = {}  # repo_id -> (path, root_folder)
@@ -80,12 +87,17 @@ class MonitorService:
         self.on_window_mode: Callable[[str, str | None], None] | None = None
         self.on_pick_folder: Callable[[], str | None] | None = None
 
+    async def _warm_saved_profile(self) -> None:
+        updated = await asyncio.to_thread(warm_saved_profile_sync)
+        if updated and not is_authenticated():
+            await self.broadcast_state()
+
     async def start(self) -> None:
         self._stop_event.clear()
-        await self.rescan_and_refresh(fetch_remote=False)
+        self._tasks.append(asyncio.create_task(self._warm_saved_profile(), name="gitwatch-profile-warm"))
         self._tasks.append(asyncio.create_task(self._poll_loop(), name="gitwatch-poll"))
         self._tasks.append(asyncio.create_task(self._watch_loop(), name="gitwatch-watch"))
-        log_event("INFO", "STARTUP", f"Monitoramento iniciado ({len(self._repo_registry)} repositório(s)).")
+        log_event("INFO", "STARTUP", "GitWatch iniciado em estado deslogado (aguardando autenticação).")
 
     async def stop(self) -> None:
         self._stop_event.set()
@@ -98,7 +110,8 @@ class MonitorService:
             except asyncio.CancelledError:
                 pass
         self._tasks.clear()
-        log_event("INFO", "SHUTDOWN", "Monitoramento encerrado.")
+        reset_session_account()
+        log_event("INFO", "SHUTDOWN", "Monitoramento encerrado e credenciais da sessão limpas.")
 
     def _emit_log(self, level: str, action: str, message: str, repo_name: str | None = None) -> None:
         entry = log_event(level, action, message, repo_name)
@@ -115,6 +128,39 @@ class MonitorService:
         return entry
 
     def get_snapshot(self) -> dict[str, Any]:
+        authed = is_authenticated()
+        if not authed:
+            return {
+                "authenticated": False,
+                "config": {
+                    "monitoring_paused": bool(self.config.get("monitoring_paused", False)),
+                    "poll_interval_seconds": int(self.config.get("poll_interval_seconds", 45)),
+                    "window_mode": "panel",
+                    "watched_folders": [],
+                },
+                "repos": [],
+                "timeline": [],
+                "account": get_account_public_status(),
+                "ai": {
+                    "provider": (self.config.get("ai") or {}).get("provider", "gemini"),
+                    "model": (self.config.get("ai") or {}).get("model", "gemini-3.5-flash-lite"),
+                    "language": (self.config.get("ai") or {}).get("language", "pt-BR"),
+                    "ollama_url": (self.config.get("ai") or {}).get("ollama_url", "http://127.0.0.1:11434"),
+                    "key_configured": False,
+                    "key_masked": None,
+                },
+                "summary": {
+                    "total_repos": 0,
+                    "behind_repos": 0,
+                    "behind_commits": 0,
+                    "dirty_repos": 0,
+                    "ahead_repos": 0,
+                    "is_fetching": False,
+                    "last_fetch_at": None,
+                },
+                "logs": [],
+            }
+
         repos = sorted(
             self._repo_states.values(),
             key=lambda r: (
@@ -129,10 +175,11 @@ class MonitorService:
         ahead_repos = sum(1 for r in repos if r.get("ahead", 0) > 0)
 
         return {
+            "authenticated": True,
             "config": self.config,
             "repos": repos,
             "timeline": self._timeline[:120],
-            "account": get_account_public_status(self.config),
+            "account": get_account_public_status(),
             "ai": get_ai_public_status(self.config.get("ai", {})),
             "summary": {
                 "total_repos": len(repos),
@@ -304,12 +351,16 @@ class MonitorService:
         return {"ok": ok_count, "errors": err_count}
 
     async def fetch_all(self) -> dict[str, Any]:
+        if not is_authenticated():
+            return {"ok": 0, "errors": 0}
         self._emit_log("INFO", "FETCH_ALL", "Verificando atualizações em todos os repositórios...")
         result = await self._fetch_all_internal(notify=True)
         self._emit_log("INFO", "FETCH_ALL", f"Concluído: {result['ok']} ok, {result['errors']} erro(s).")
         return result
 
     async def pull_all(self) -> dict[str, Any]:
+        if not is_authenticated():
+            return {"pulled": 0, "errors": 0, "message": "Autenticação necessária."}
         targets = [rid for rid, st in self._repo_states.items() if st.get("behind", 0) > 0]
         if not targets:
             return {"pulled": 0, "errors": 0, "message": "Todos os repositórios já estão atualizados."}
@@ -392,25 +443,58 @@ class MonitorService:
         return await get_repo_commits(repo_id, rpath.name, rpath, limit=limit, include_remote=True)
 
     # --- Conta GitHub e Commit por IA ---
-    async def action_login_github(self, token: str) -> dict[str, Any]:
-        meta = await login_with_token(token)
-        self.config["github_account"] = meta
-        save_config(self.config)
-        self._emit_log("INFO", "ACCOUNT_LOGIN", f"Conta GitHub conectada: @{meta.get('login')}")
-        await self.broadcast_state()
+    async def action_login_github(
+        self,
+        token: str | None = None,
+        use_saved: bool = False,
+        save_to_env: bool = True,
+    ) -> dict[str, Any]:
+        if use_saved:
+            meta = await login_with_saved_token()
+            storage_msg = "usando token salvo no .env"
+        else:
+            if not token:
+                raise ValueError("Informe o token GitHub ou use o token salvo no .env.")
+            meta = await login_with_token(token, save_to_env=save_to_env)
+            storage_msg = "salvo no .env local" if meta.get("mode") == "env" else "apenas nesta sessão"
+        self._emit_log("INFO", "ACCOUNT_LOGIN", f"Sessão GitHub iniciada ({storage_msg}): @{meta.get('login')}")
+        self._watcher_restart.set()
+        await self.rescan_and_refresh(fetch_remote=True)
         return self.get_snapshot()
 
-    async def action_logout_github(self, clear_gcm: bool = False) -> dict[str, Any]:
-        prev_login = (self.config.get("github_account") or {}).get("login")
-        result = logout_github(clear_gcm=clear_gcm)
-        self.config["github_account"] = result["account"]
-        save_config(self.config)
+    async def action_logout_github(
+        self,
+        clear_gcm: bool = False,
+        remove_saved_token: bool = False,
+    ) -> dict[str, Any]:
+        prev_login = get_account_public_status().get("login")
+        result = logout_github(clear_gcm=clear_gcm, remove_saved_token=remove_saved_token)
+        self._repo_registry.clear()
+        self._repo_states.clear()
+        self._timeline.clear()
+        self._notified_hashes.clear()
+        self._initialized_notifications = False
+        self._last_fetch_at = None
+        self._watcher_restart.set()
+        details: list[str] = []
+        if result.get("env_removed"):
+            details.append("token removido do .env")
+        if result.get("gcm_cleared"):
+            details.append("cache GCM limpo")
+        suffix = f" ({', '.join(details)})." if details else "."
         self._emit_log(
             "INFO",
             "ACCOUNT_LOGOUT",
-            f"Conta GitHub desconectada{f' (@{prev_login})' if prev_login else ''}"
-            + (" (cache GCM limpo)." if result["gcm_cleared"] else "."),
+            f"Sessão GitHub encerrada{f' (@{prev_login})' if prev_login else ''}{suffix}",
         )
+        if self.on_window_mode:
+            self.on_window_mode("panel", None)
+        await self.broadcast_state()
+        return self.get_snapshot()
+
+    async def action_remove_saved_github_token(self) -> dict[str, Any]:
+        remove_saved_github_token()
+        self._emit_log("INFO", "ACCOUNT_ENV_CLEAR", "Token GitHub salvo removido do arquivo .env local.")
         await self.broadcast_state()
         return self.get_snapshot()
 
@@ -430,15 +514,29 @@ class MonitorService:
 
         if updates.get("remove_key"):
             remove_ai_api_key(provider)
-            self._emit_log("INFO", "AI_CONFIG", f"Chave de API removida ({provider}).")
+            self._emit_log("INFO", "AI_CONFIG", f"Chave de API removida do .env local ({provider}).")
         elif updates.get("api_key"):
             save_ai_api_key(provider, updates["api_key"])
-            self._emit_log("INFO", "AI_CONFIG", f"Chave de API salva no cofre do Windows ({provider}).")
+            self._emit_log("INFO", "AI_CONFIG", f"Chave de API salva no arquivo local .env ({provider}).")
 
         self.config["ai"] = ai_cfg
         save_config(self.config)
         await self.broadcast_state()
         return self.get_snapshot()
+
+    async def action_list_ai_models(
+        self,
+        provider: str,
+        api_key: str | None = None,
+        ollama_url: str | None = None,
+    ) -> dict[str, Any]:
+        ai_cfg = dict(self.config.get("ai") or {})
+        return await list_available_models(
+            provider=provider,
+            ai_cfg=ai_cfg,
+            override_api_key=api_key,
+            override_ollama_url=ollama_url,
+        )
 
     async def action_generate_commit_message(self, repo_id: str) -> str:
         rpath, _ = self.resolve_repo(repo_id)
@@ -488,8 +586,23 @@ class MonitorService:
         return self.get_snapshot()
 
     async def remove_folder(self, raw_path: str) -> dict[str, Any]:
-        target = raw_path.strip().lower()
-        folders = [f for f in self.config.get("watched_folders", []) if f.strip().lower() != target]
+        target_raw = raw_path.strip().rstrip("\\/").lower()
+        try:
+            target_resolved = str(Path(raw_path.strip()).expanduser().resolve()).rstrip("\\/").lower()
+        except Exception:
+            target_resolved = target_raw
+
+        def _matches(entry: str) -> bool:
+            cand_raw = entry.strip().rstrip("\\/").lower()
+            if cand_raw == target_raw or cand_raw == target_resolved:
+                return True
+            try:
+                cand_res = str(Path(entry.strip()).expanduser().resolve()).rstrip("\\/").lower()
+                return cand_res == target_resolved or cand_res == target_raw
+            except Exception:
+                return False
+
+        folders = [f for f in self.config.get("watched_folders", []) if not _matches(f)]
         self.config["watched_folders"] = folders
         save_config(self.config)
         self._emit_log("INFO", "FOLDER_REMOVE", f"Pasta removida: {raw_path}")
@@ -518,11 +631,6 @@ class MonitorService:
 
     # --- Loops em background ---
     async def _poll_loop(self) -> None:
-        # Primeiro fetch logo após subir a UI para já popular commits remotos
-        await asyncio.sleep(2.5)
-        if not self._stop_event.is_set() and self.config.get("auto_fetch_enabled", True) and not self.config.get("monitoring_paused", False):
-            await self._fetch_all_internal(notify=False)
-
         while not self._stop_event.is_set():
             interval = max(10, int(self.config.get("poll_interval_seconds", 45)))
             try:
@@ -530,7 +638,11 @@ class MonitorService:
                 break
             except asyncio.TimeoutError:
                 pass
-            if self.config.get("auto_fetch_enabled", True) and not self.config.get("monitoring_paused", False):
+            if (
+                is_authenticated()
+                and self.config.get("auto_fetch_enabled", True)
+                and not self.config.get("monitoring_paused", False)
+            ):
                 if self._repo_registry:
                     await self._fetch_all_internal(notify=True)
 
@@ -538,7 +650,7 @@ class MonitorService:
         """Observa alterações locais nas pastas monitoradas com debounce."""
         while not self._stop_event.is_set():
             self._watcher_restart.clear()
-            paths = [str(p) for p, _ in self._repo_registry.values() if p.exists()]
+            paths = [str(p) for p, _ in self._repo_registry.values() if p.exists()] if is_authenticated() else []
             if not paths:
                 await self._watcher_restart.wait()
                 continue

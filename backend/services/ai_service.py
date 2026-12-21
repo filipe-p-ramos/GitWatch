@@ -9,15 +9,43 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-from backend.core.vault import delete_secret, get_secret, mask_secret, set_secret
+from backend.core.vault import delete_env_secret, get_env_secret, mask_secret, set_env_secret
 
-AI_KEY_PREFIX = "ai_key_"
+AI_ENV_KEYS: dict[str, tuple[str, tuple[str, ...]]] = {
+    "gemini": ("GITWATCH_AI_KEY_GEMINI", ("GEMINI_API_KEY", "GOOGLE_API_KEY")),
+    "groq": ("GITWATCH_AI_KEY_GROQ", ("GROQ_API_KEY",)),
+    "openai": ("GITWATCH_AI_KEY_OPENAI", ("OPENAI_API_KEY",)),
+}
 
 DEFAULT_MODELS: dict[str, str] = {
     "gemini": "gemini-3.5-flash-lite",
     "groq": "llama-3.3-70b-versatile",
     "openai": "gpt-4o-mini",
     "ollama": "llama3.2",
+}
+
+SUGGESTED_MODELS: dict[str, list[dict[str, str]]] = {
+    "gemini": [
+        {"id": "gemini-3.5-flash-lite", "label": "gemini-3.5-flash-lite (recomendado)"},
+        {"id": "gemini-2.5-flash", "label": "gemini-2.5-flash"},
+        {"id": "gemini-2.5-flash-lite", "label": "gemini-2.5-flash-lite"},
+        {"id": "gemini-2.0-flash", "label": "gemini-2.0-flash"},
+    ],
+    "groq": [
+        {"id": "llama-3.3-70b-versatile", "label": "llama-3.3-70b-versatile (recomendado)"},
+        {"id": "llama-3.1-8b-instant", "label": "llama-3.1-8b-instant"},
+        {"id": "gemma2-9b-it", "label": "gemma2-9b-it"},
+    ],
+    "openai": [
+        {"id": "gpt-4o-mini", "label": "gpt-4o-mini (recomendado)"},
+        {"id": "gpt-4.1-mini", "label": "gpt-4.1-mini"},
+        {"id": "gpt-4o", "label": "gpt-4o"},
+    ],
+    "ollama": [
+        {"id": "llama3.2", "label": "llama3.2"},
+        {"id": "qwen2.5-coder", "label": "qwen2.5-coder"},
+        {"id": "mistral", "label": "mistral"},
+    ],
 }
 
 _SENSITIVE_FILE_PATTERNS = re.compile(
@@ -30,27 +58,39 @@ class AIError(RuntimeError):
     """Erro controlado na geração de mensagem de commit por IA."""
 
 
+def _env_key_spec(provider: str) -> tuple[str, tuple[str, ...]]:
+    spec = AI_ENV_KEYS.get(provider)
+    if not spec:
+        return f"GITWATCH_AI_KEY_{provider.upper()}", ()
+    return spec
+
+
 def save_ai_api_key(provider: str, api_key: str) -> None:
     cleaned = api_key.strip()
+    env_key, _ = _env_key_spec(provider)
     if not cleaned:
-        delete_secret(f"{AI_KEY_PREFIX}{provider}")
+        delete_env_secret(env_key)
         return
     if any(ch.isspace() for ch in cleaned):
         raise AIError("A chave de API não pode conter espaços ou quebras de linha.")
-    if not set_secret(f"{AI_KEY_PREFIX}{provider}", cleaned, username=provider):
-        raise AIError("Falha ao salvar a chave no Gerenciador de Credenciais do Windows.")
+    if not set_env_secret(env_key, cleaned):
+        raise AIError("Falha ao gravar a chave de API no arquivo local .env.")
 
 
 def remove_ai_api_key(provider: str) -> None:
-    delete_secret(f"{AI_KEY_PREFIX}{provider}")
+    env_key, fallback = _env_key_spec(provider)
+    delete_env_secret(env_key)
+    for fb in fallback:
+        delete_env_secret(fb)
 
 
 def get_ai_public_status(ai_cfg: dict[str, Any]) -> dict[str, Any]:
     provider = ai_cfg.get("provider", "gemini")
-    key = get_secret(f"{AI_KEY_PREFIX}{provider}")
+    env_key, fallback = _env_key_spec(provider)
+    key = None if provider == "ollama" else get_env_secret(env_key, fallback)
     return {
         "provider": provider,
-        "model": ai_cfg.get("model") or DEFAULT_MODELS.get(provider, "gemini-2.5-flash"),
+        "model": ai_cfg.get("model") or DEFAULT_MODELS.get(provider, "gemini-3.5-flash-lite"),
         "language": ai_cfg.get("language", "pt-BR"),
         "ollama_url": ai_cfg.get("ollama_url", "http://127.0.0.1:11434"),
         "key_configured": bool(key) or provider == "ollama",
@@ -242,7 +282,8 @@ async def generate_commit_message(
             prompt,
         )
 
-    api_key = get_secret(f"{AI_KEY_PREFIX}{provider}")
+    env_key, fallback = _env_key_spec(provider)
+    api_key = get_env_secret(env_key, fallback)
     if not api_key:
         raise AIError(
             f"Nenhuma chave de API configurada para {provider.upper()}. "
@@ -270,3 +311,161 @@ async def generate_commit_message(
             "OpenAI",
         )
     raise AIError(f"Provedor de IA desconhecido: {provider}")
+
+
+def _list_gemini_models_sync(api_key: str) -> list[dict[str, str]]:
+    req = urllib.request.Request(
+        "https://generativelanguage.googleapis.com/v1beta/models?pageSize=100",
+        headers={"x-goog-api-key": api_key},
+        method="GET",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        if exc.code in (401, 403):
+            raise AIError("Chave Gemini inválida ou sem permissão para listar modelos.") from exc
+        raise AIError(f"Gemini HTTP {exc.code} ao listar modelos.") from exc
+    except Exception as exc:
+        raise AIError(f"Falha ao listar modelos do Gemini: {exc}") from exc
+
+    items: list[dict[str, str]] = []
+    skip_terms = ("embedding", "imagen", "veo", "tts", "audio", "aqa", "learnlm")
+    for raw in data.get("models") or []:
+        methods = raw.get("supportedGenerationMethods") or []
+        if "generateContent" not in methods:
+            continue
+        model_id = str(raw.get("name") or "").removeprefix("models/").strip()
+        if not model_id or not model_id.startswith("gemini"):
+            continue
+        if any(term in model_id.lower() for term in skip_terms):
+            continue
+        display = str(raw.get("displayName") or model_id).strip()
+        label = model_id if display.lower() == model_id.lower() else f"{model_id} — {display}"
+        items.append({"id": model_id, "label": label})
+
+    # Prioriza modelos mais recentes/flash no topo
+    items.sort(key=lambda m: (0 if "flash" in m["id"] else 1, m["id"]), reverse=False)
+    return items
+
+
+def _list_openai_compat_models_sync(url: str, api_key: str, label: str, is_openai: bool = False) -> list[dict[str, str]]:
+    req = urllib.request.Request(
+        url,
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "User-Agent": "GitWatch-Desktop/0.2",
+        },
+        method="GET",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        if exc.code in (401, 403):
+            raise AIError(f"Chave {label} inválida ou sem permissão para listar modelos.") from exc
+        raise AIError(f"{label} HTTP {exc.code} ao listar modelos.") from exc
+    except Exception as exc:
+        raise AIError(f"Falha ao listar modelos da {label}: {exc}") from exc
+
+    skip_terms = ("whisper", "tts", "audio", "realtime", "transcribe", "embedding", "image", "moderation", "guard", "orpheus", "dall-e", "sora")
+    items: list[dict[str, str]] = []
+    for raw in data.get("data") or []:
+        model_id = str(raw.get("id") or "").strip()
+        low = model_id.lower()
+        if not model_id or any(term in low for term in skip_terms):
+            continue
+        if is_openai and not low.startswith(("gpt-", "o1", "o3", "o4", "chatgpt-")):
+            continue
+        items.append({"id": model_id, "label": model_id})
+
+    items.sort(key=lambda m: m["id"])
+    return items
+
+
+def _list_ollama_models_sync(base_url: str) -> list[dict[str, str]]:
+    safe_base = _validate_ollama_url(base_url)
+    req = urllib.request.Request(f"{safe_base}/api/tags", method="GET")
+    try:
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except Exception as exc:
+        raise AIError(f"Ollama local indisponível em {safe_base}: {exc}") from exc
+
+    items: list[dict[str, str]] = []
+    for raw in data.get("models") or []:
+        model_id = str(raw.get("name") or "").strip()
+        if model_id:
+            items.append({"id": model_id, "label": model_id})
+    items.sort(key=lambda m: m["id"])
+    return items
+
+
+async def list_available_models(
+    provider: str,
+    ai_cfg: dict[str, Any],
+    override_api_key: str | None = None,
+    override_ollama_url: str | None = None,
+) -> dict[str, Any]:
+    """
+    Consulta dinamicamente os modelos disponíveis no provedor selecionado.
+    Se ainda não houver chave salva/digitada (ou se a rede falhar), devolve sugestões seguras.
+    """
+    suggested = list(SUGGESTED_MODELS.get(provider, []))
+    if provider == "ollama":
+        url = (override_ollama_url or ai_cfg.get("ollama_url") or "http://127.0.0.1:11434").strip()
+        try:
+            models = await asyncio.to_thread(_list_ollama_models_sync, url)
+            if models:
+                return {"provider": provider, "source": "live", "models": models, "notice": None}
+            return {
+                "provider": provider,
+                "source": "suggested",
+                "models": suggested,
+                "notice": "Nenhum modelo baixado no Ollama ainda. Exibindo sugestões.",
+            }
+        except AIError as exc:
+            return {"provider": provider, "source": "suggested", "models": suggested, "notice": str(exc)}
+
+    env_key, fallback = _env_key_spec(provider)
+    api_key = (override_api_key or "").strip() or get_env_secret(env_key, fallback)
+    if not api_key:
+        return {
+            "provider": provider,
+            "source": "suggested",
+            "models": suggested,
+            "notice": "Cole sua chave de API e clique em atualizar para carregar os modelos reais da sua conta.",
+        }
+
+    try:
+        if provider == "gemini":
+            models = await asyncio.to_thread(_list_gemini_models_sync, api_key)
+        elif provider == "groq":
+            models = await asyncio.to_thread(
+                _list_openai_compat_models_sync,
+                "https://api.groq.com/openai/v1/models",
+                api_key,
+                "Groq",
+                False,
+            )
+        elif provider == "openai":
+            models = await asyncio.to_thread(
+                _list_openai_compat_models_sync,
+                "https://api.openai.com/v1/models",
+                api_key,
+                "OpenAI",
+                True,
+            )
+        else:
+            raise AIError(f"Provedor de IA desconhecido: {provider}")
+
+        if not models:
+            return {
+                "provider": provider,
+                "source": "suggested",
+                "models": suggested,
+                "notice": "Nenhum modelo compatível retornado pela API. Exibindo sugestões.",
+            }
+        return {"provider": provider, "source": "live", "models": models, "notice": None}
+    except AIError as exc:
+        return {"provider": provider, "source": "suggested", "models": suggested, "notice": str(exc)}

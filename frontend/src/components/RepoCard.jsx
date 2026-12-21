@@ -123,6 +123,26 @@ export default function RepoCard({
 
         <div className="repo-actions">
           <button
+            type="button"
+            className="icon-btn"
+            title="Abrir pasta no Explorer"
+            onClick={stopAnd(() => onOpenFolder(repo.id))}
+          >
+            <FolderOpen size={12} />
+          </button>
+          {repo.remote_url && (
+            <button
+              type="button"
+              className="icon-btn"
+              title="Abrir no GitHub"
+              onClick={stopAnd(() => onOpenRemote(repo.id))}
+            >
+              <ExternalLink size={12} />
+            </button>
+          )}
+          <span className="repo-actions-divider" />
+          <button
+            type="button"
             className="icon-btn"
             title="Fetch deste projeto"
             onClick={stopAnd(() => onFetch(repo.id))}
@@ -131,6 +151,7 @@ export default function RepoCard({
             <RefreshCw size={12} className={busyAction === "fetch" ? "spin" : ""} />
           </button>
           <button
+            type="button"
             className="icon-btn"
             title="Pull (baixar atualizações)"
             onClick={stopAnd(() => onPull(repo.id))}
@@ -139,6 +160,7 @@ export default function RepoCard({
             <ArrowDown size={12} />
           </button>
           <button
+            type="button"
             className="icon-btn"
             title="Push (enviar commits locais)"
             onClick={stopAnd(() => onPush(repo.id))}
@@ -234,26 +256,6 @@ export default function RepoCard({
                 ? `${repo.last_commit.short_hash} · ${repo.last_commit.author} · ${formatRelativeTime(repo.last_commit.date)}`
                 : "Sem commits"}
             </span>
-            <div style={{ display: "flex", gap: 2 }}>
-              <button
-                className="icon-btn"
-                style={{ width: 20, height: 20 }}
-                title="Abrir pasta no Explorer"
-                onClick={() => onOpenFolder(repo.id)}
-              >
-                <FolderOpen size={11} />
-              </button>
-              {repo.remote_url && (
-                <button
-                  className="icon-btn"
-                  style={{ width: 20, height: 20 }}
-                  title="Abrir no GitHub"
-                  onClick={() => onOpenRemote(repo.id)}
-                >
-                  <ExternalLink size={11} />
-                </button>
-              )}
-            </div>
           </div>
         </div>
       )}

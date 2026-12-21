@@ -13,29 +13,32 @@ from backend.core.vault import get_secret
 # Evita que janelas pretas do CMD pisquem ao executar git no Windows.
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
-# Garante que o git não trave aguardando input interativo de senha no terminal invisível.
+# Garante que o git não trave aguardando input interativo de senha no terminal invisível
+# e NUNCA reaproveite silenciosamente credenciais do Git Credential Manager do sistema.
 _GIT_BASE_ENV = {
     **os.environ,
     "GIT_TERMINAL_PROMPT": "0",
-    "GCM_INTERACTIVE": "auto",
+    "GCM_INTERACTIVE": "never",
     "LC_ALL": "C.UTF-8",
 }
 
 
 def _build_git_env(use_auth: bool = False) -> dict[str, str]:
     """
-    Injeta o token GitHub da conta ativa via variáveis GIT_CONFIG_* em memória
-    (sem expor o token na linha de comando nem gravá-lo no .git/config).
+    Injeta o token GitHub da sessão ativa exclusivamente via variáveis GIT_CONFIG_* em memória
+    e desabilita credential.helper para impedir uso de credenciais presas no sistema.
     """
     env = dict(_GIT_BASE_ENV)
     if use_auth:
         token = get_secret("github_token")
-        if token:
-            basic = base64.b64encode(f"x-access-token:{token}".encode("utf-8")).decode("ascii")
-            env["GIT_CONFIG_COUNT"] = "1"
-            env["GIT_CONFIG_KEY_0"] = "http.https://github.com/.extraheader"
-            env["GIT_CONFIG_VALUE_0"] = f"AUTHORIZATION: basic {basic}"
-            env["GCM_INTERACTIVE"] = "never"
+        if not token:
+            raise GitError("Sessão GitHub não autenticada. Faça login para acessar repositórios remotos.")
+        basic = base64.b64encode(f"x-access-token:{token}".encode("utf-8")).decode("ascii")
+        env["GIT_CONFIG_COUNT"] = "2"
+        env["GIT_CONFIG_KEY_0"] = "credential.helper"
+        env["GIT_CONFIG_VALUE_0"] = ""
+        env["GIT_CONFIG_KEY_1"] = "http.https://github.com/.extraheader"
+        env["GIT_CONFIG_VALUE_1"] = f"AUTHORIZATION: basic {basic}"
     return env
 
 _repo_locks: dict[str, asyncio.Lock] = {}

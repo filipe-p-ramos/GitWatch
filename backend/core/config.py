@@ -31,15 +31,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "taskbar_bounds": {"x": None, "y": None, "width": 420, "height": 38},
     "dock_position": "overlay",  # "overlay" (em cima da barra) ou "above" (acima da barra)
     "taskbar_locked": False,
-    # Metadados públicos da conta GitHub conectada (o token NUNCA fica aqui — fica no Windows Credential Manager!)
-    "github_account": {
-        "mode": "system",  # "system" (GCM/SSH) ou "token" (PAT no cofre)
-        "login": None,
-        "name": None,
-        "email": None,
-        "avatar_url": None,
-    },
-    # Configurações de geração de commit por IA (a API Key fica no Windows Credential Manager!)
+    # Configurações de geração de commit por IA (a API Key fica apenas em RAM durante a sessão!)
     "ai": {
         "provider": "gemini",  # gemini | groq | openai | ollama
         "model": "gemini-3.5-flash-lite",
@@ -85,12 +77,15 @@ def load_config() -> dict[str, Any]:
             return cfg
 
         merged = json.loads(json.dumps(DEFAULT_CONFIG))
+        had_legacy_account = "github_account" in raw
         for key, value in raw.items():
             if key in merged:
                 if isinstance(merged[key], dict) and isinstance(value, dict):
                     merged[key].update(value)
                 else:
                     merged[key] = value
+        if had_legacy_account:
+            _save_config_unlocked(merged)
         return merged
 
 

@@ -27,8 +27,10 @@ if sys.stderr is None:
 from backend.app import create_app
 from backend.core.audit import log_event
 from backend.core.config import APP_NAME, ASSETS_DIR, load_config, save_config
+from backend.core.vault import clear_all_secrets
 from backend.desktop.notifications import send_windows_toast
 from backend.desktop.tray import TrayController, ensure_app_ico_file
+from backend.services.account_service import is_authenticated
 from backend.desktop.win32_utils import (
     acquire_single_instance,
     apply_window_icon,
@@ -36,6 +38,7 @@ from backend.desktop.win32_utils import (
     compute_panel_position,
     compute_taskbar_position,
     enable_dpi_awareness,
+    focus_existing_window,
     get_cursor_pos,
     get_window_rect_by_title,
     is_left_mouse_down,
@@ -157,11 +160,18 @@ class GitWatchDesktop:
         cfg["taskbar_bounds"] = {"x": x, "y": y, "width": w, "height": h}
         save_config(cfg)
 
+    def _current_window_center(self) -> tuple[int, int] | None:
+        rect = get_window_rect_by_title(APP_NAME)
+        if not rect:
+            return None
+        rx, ry, rw, rh = rect
+        return rx + rw // 2, ry + rh // 2
+
     def _start_interactive_drag(self) -> None:
         """
-        Arraste nativo suave (~80fps) lendo cursor Win32:
+        Arraste nativo suave (~80fps) lendo cursor Win32 em múltiplos monitores:
         - No modo 'taskbar': respeita o cadeado (taskbar_locked) e mantém topmost.
-        - No modo 'panel' (expandido): NUNCA fica travado e não altera a posição salva da barra.
+        - No modo 'panel' (expandido): NUNCA fica travado e permite mover entre qualquer monitor.
         """
         is_panel = self._current_mode == "panel"
         if self._interacting:
@@ -180,17 +190,33 @@ class GitWatchDesktop:
             try:
                 while not self._quitting and is_left_mouse_down():
                     cx, cy = get_cursor_pos()
-                    nx, ny, nw, nh = clamp_rect_to_screen(start_x + (cx - cx0), start_y + (cy - cy0), w, h)
+                    nx, ny, nw, nh = clamp_rect_to_screen(
+                        start_x + (cx - cx0),
+                        start_y + (cy - cy0),
+                        w,
+                        h,
+                        allow_straddle=True,
+                    )
                     if nx != last_x or ny != last_y:
-                        set_window_bounds_topmost(APP_NAME, nx, ny, nw, nh, topmost=(not is_panel))
+                        # Passa w=None, h=None (SWP_NOSIZE) salvo se monitor destino for menor que a janela
+                        set_window_bounds_topmost(
+                            APP_NAME,
+                            nx,
+                            ny,
+                            nw if nw != w else None,
+                            nh if nh != h else None,
+                            topmost=(not is_panel),
+                        )
                         last_x, last_y = nx, ny
                     time.sleep(0.012)
+                final_rect = get_window_rect_by_title(APP_NAME) or (last_x, last_y, w, h)
+                fx, fy, fw, fh = final_rect
                 if is_panel:
                     cfg = self.monitor.config
-                    cfg["panel_bounds"] = {"x": last_x, "y": last_y, "width": w, "height": h}
+                    cfg["panel_bounds"] = {"x": fx, "y": fy, "width": fw, "height": fh}
                     save_config(cfg)
                 else:
-                    self._save_taskbar_rect(last_x, last_y, w, h)
+                    self._save_taskbar_rect(fx, fy, fw, fh)
             finally:
                 self._interacting = False
 
@@ -222,7 +248,7 @@ class GitWatchDesktop:
                     else:
                         nw = max(min_w, min(max_w, start_w - dx))
                         nx = start_right - nw
-                    nx, ny, nw, nh = clamp_rect_to_screen(nx, start_y, nw, start_h)
+                    nx, ny, nw, nh = clamp_rect_to_screen(nx, start_y, nw, start_h, allow_straddle=False)
                     if nx != last_x or nw != last_w:
                         set_window_bounds_topmost(APP_NAME, nx, ny, nw, nh, topmost=True)
                         last_x, last_w = nx, nw
@@ -234,13 +260,13 @@ class GitWatchDesktop:
         threading.Thread(target=_loop, daemon=True, name="gitwatch-resize").start()
 
     def _snap_taskbar_to_tray(self) -> None:
-        """Encaixa a barra em pixels físicos exatamente ao lado da seta ^ (TrayNotifyWnd)."""
+        """Encaixa a barra exatamente na taskbar do monitor onde a janela se encontra."""
         repo_count = max(1, len(self.monitor._repo_registry))
-        # Largura lógica enxuta (~376px para 4 repos) para não cobrir os ícones centrais da taskbar
         logical_w = min(410, max(300, 120 + repo_count * 64))
         logical_h = 38
         dock_pos = self.monitor.config.get("dock_position", "overlay")
-        x, y, w, h = compute_taskbar_position(logical_w, logical_h, mode=dock_pos)
+        anchor = self._current_window_center()
+        x, y, w, h = compute_taskbar_position(logical_w, logical_h, mode=dock_pos, anchor_point=anchor)
         self._save_taskbar_rect(x, y, w, h)
         try:
             self.window.show()
@@ -288,6 +314,8 @@ class GitWatchDesktop:
     def _handle_window_mode(self, mode: str, focus_repo_id: str | None = None) -> None:
         if not self.window:
             return
+        if mode == "taskbar" and not is_authenticated():
+            mode = "panel"
         if mode == "tray":
             self._current_mode = "tray"
             try:
@@ -308,10 +336,17 @@ class GitWatchDesktop:
                     int(tb["y"]),
                     int(tb.get("width") or 460),
                     int(tb.get("height") or 46),
+                    allow_straddle=False,
                 )
                 self._taskbar_locked_pos = (x, y) if self.monitor.config.get("taskbar_locked") else None
             else:
-                x, y, w, h = compute_taskbar_position(logical_w, logical_h, mode=dock_pos)
+                anchor = self._current_window_center()
+                x, y, w, h = compute_taskbar_position(
+                    logical_w,
+                    logical_h,
+                    mode=dock_pos,
+                    anchor_point=anchor,
+                )
                 self._taskbar_locked_pos = None
             self._saved_taskbar_size = (w, h)
             self._current_mode = "taskbar"
@@ -329,9 +364,19 @@ class GitWatchDesktop:
             self._notify_frontend_mode("taskbar", focus_repo_id)
             return
 
-        # Modo painel completo (estilo Source Control da IDE)
-        logical_w, logical_h = self._saved_panel_size
-        x, y, w, h = compute_panel_position(440, 820)
+        # Modo painel completo (restaura monitor e posição salvos ou usa monitor atual)
+        pb = self.monitor.config.get("panel_bounds", {})
+        if pb.get("x") is not None and pb.get("y") is not None:
+            x, y, w, h = clamp_rect_to_screen(
+                int(pb["x"]),
+                int(pb["y"]),
+                int(pb.get("width") or self._saved_panel_size[0] or 440),
+                int(pb.get("height") or self._saved_panel_size[1] or 820),
+                allow_straddle=False,
+            )
+        else:
+            anchor = self._current_window_center()
+            x, y, w, h = compute_panel_position(440, 820, anchor_point=anchor)
         self._current_mode = "panel"
         self._persist_mode("panel")
         try:
@@ -358,7 +403,8 @@ class GitWatchDesktop:
 
     def _quit_app(self) -> None:
         self._quitting = True
-        log_event("INFO", "EXIT", "GitWatch encerrado pelo usuário.")
+        clear_all_secrets()
+        log_event("INFO", "EXIT", "GitWatch encerrado pelo usuário (sessão e credenciais limpas).")
         if self.tray:
             self.tray.stop()
         if self.server:
@@ -424,6 +470,37 @@ class GitWatchDesktop:
                     pass
                 return False
 
+            def open_github_token_page(self) -> bool:
+                try:
+                    import webbrowser
+
+                    webbrowser.open(
+                        "https://github.com/settings/tokens/new?scopes=repo,read:user&description=GitWatch"
+                    )
+                    return True
+                except Exception:
+                    return False
+
+            def open_external_url(self, raw_url: str) -> bool:
+                """Abre apenas URLs oficiais de provedores permitidos (previne Arbitrary URL Launch)."""
+                allowed_hosts = {
+                    "aistudio.google.com",
+                    "console.groq.com",
+                    "platform.openai.com",
+                    "ollama.com",
+                    "github.com",
+                }
+                try:
+                    parsed = urlparse(str(raw_url).strip())
+                    if parsed.scheme != "https" or (parsed.hostname or "").lower() not in allowed_hosts:
+                        return False
+                    import webbrowser
+
+                    webbrowser.open(parsed.geturl())
+                    return True
+                except Exception:
+                    return False
+
         return DesktopAPI()
 
     def run(self) -> None:
@@ -433,7 +510,8 @@ class GitWatchDesktop:
         ico_path = ensure_app_ico_file(ASSETS_DIR / "gitwatch.ico")
 
         if not acquire_single_instance():
-            send_windows_toast(APP_NAME, "O GitWatch já está aberto na bandeja do sistema (perto do relógio).")
+            focus_existing_window(APP_NAME)
+            send_windows_toast(APP_NAME, "O GitWatch já está aberto e foi trazido para a tela.")
             return
 
         log_event("INFO", "BOOT", f"Iniciando {APP_NAME} na porta local {self.port}...")
@@ -475,17 +553,27 @@ class GitWatchDesktop:
         )
         self.window.events.closing += self._on_closing
 
-        # Mantém cache de WebView2 dentro da pasta portable data/webview
-        storage_dir = ROOT_DIR / "data" / "webview"
-        storage_dir.mkdir(parents=True, exist_ok=True)
+        # Limpa quaisquer credenciais legadas no início para garantir arranque 100% deslogado
+        clear_all_secrets()
 
+        # Mantém cache apenas em memória (private_mode=True) para não prender cookies/credenciais em disco
         def _after_window_ready() -> None:
             for _ in range(25):
                 if get_window_rect_by_title(APP_NAME):
                     break
                 time.sleep(0.15)
-            # Recalcula e posiciona em pixels físicos reais após o WinForms criar o HWND
-            fx, fy, fw, fh = compute_panel_position(lw, lh)
+            # Restaura monitor/posição salvos do painel ou posiciona no monitor principal
+            pb = self.monitor.config.get("panel_bounds", {})
+            if pb.get("x") is not None and pb.get("y") is not None:
+                fx, fy, fw, fh = clamp_rect_to_screen(
+                    int(pb["x"]),
+                    int(pb["y"]),
+                    int(pb.get("width") or lw),
+                    int(pb.get("height") or lh),
+                    allow_straddle=False,
+                )
+            else:
+                fx, fy, fw, fh = compute_panel_position(lw, lh)
             set_window_bounds_topmost(APP_NAME, fx, fy, fw, fh, topmost=False)
             for _ in range(4):
                 apply_window_icon(APP_NAME, ico_path)
@@ -495,8 +583,7 @@ class GitWatchDesktop:
         threading.Thread(target=_after_window_ready, daemon=True, name="gitwatch-icon").start()
         webview.start(
             gui="edgechromium",
-            private_mode=False,
-            storage_path=str(storage_dir),
+            private_mode=True,
             icon=ico_path,
         )
         self._quit_app()
