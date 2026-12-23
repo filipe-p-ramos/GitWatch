@@ -72,6 +72,12 @@ popd
 goto :START_APP
 
 :START_APP
+rem Gera o inicializador visual GitWatch.exe localmente (sem binarios no Git) se ainda nao existir
+if not exist "GitWatch.exe" if exist "backend\desktop\GitWatchLauncher.cs" if exist "assets\gitwatch.ico" (
+    if exist "%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe" (
+        "%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /optimize+ /win32icon:assets\gitwatch.ico /out:GitWatch.exe backend\desktop\GitWatchLauncher.cs >nul 2>&1
+    )
+)
 if exist ".venv\Scripts\pythonw.exe" (
     start "" ".venv\Scripts\pythonw.exe" "backend\launcher.py"
 ) else (

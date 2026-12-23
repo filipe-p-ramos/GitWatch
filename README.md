@@ -6,13 +6,13 @@ Aplicativo desktop **portable para Windows** que monitora vários repositórios 
 
 ## Como Iniciar
 
-Dê um duplo clique em:
+Dê um duplo clique em **`GitWatch.exe`** *(com o ícone oficial, sem janela preta de console)* ou, na primeira execução após clonar do GitHub, em:
 
 ```text
 iniciar.bat
 ```
 
-O programa abre diretamente como um aplicativo nativo do Windows (sem janela de console preta e sem abrir aba no navegador). Após atualizações via `git pull`, o `iniciar.bat` detecta automaticamente alterações no frontend ou dependências e recompila apenas quando necessário.
+Na primeira execução, o `iniciar.bat` prepara o ambiente, recompila a interface se necessário e gera automaticamente o **`GitWatch.exe`** local (~29 KB, ignorado pelo `.gitignore`) usando o compilador nativo do Windows. Nos próximos usos, basta abrir pelo **`GitWatch.exe`** — se você fizer um `git pull` com alterações no frontend, ele próprio aciona o rebuild automático.
 
 ---
 

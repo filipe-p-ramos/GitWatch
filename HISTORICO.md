@@ -225,3 +225,13 @@ Este documento registra as decisões de engenharia, marcos de entrega e evoluç�
   - Convertidos todos os links de documentação no `HISTORICO.md` para links relativos (`doc/XX_...md`), compatíveis com o GitHub.
   - Reforçado `.gitignore` (UTF-8 limpo, `*.pfx`, `*.p12`, `*.kdbx`, `credentials*.json`, `client_secret*.json`, `*.db`, `*.sqlite*`, exceção `!.env.example`) e criado `.env.example` vazio.
 - **Documentação Relacionada:** [doc/22_higienizacao_repositorio_publico.md](doc/22_higienizacao_repositorio_publico.md)
+
+---
+
+### [2026-12-23] - Marco 23: Inicializador Nativo `GitWatch.exe` com Ícone Próprio
+- **Status / Objetivo / Motivação:** Substituir a experiência visual de abrir pelo `.bat` por um executável leve com ícone próprio (`GitWatch.exe`, sem console preto), mantendo o repositório público livre de binários compilados.
+- **Decisões Técnicas / Ações Realizadas:**
+  - Criado `backend/desktop/GitWatchLauncher.cs` (C# nativo compilado com `csc.exe` do Windows, `/target:winexe`, ícone `assets\gitwatch.ico` embutido, **29 KB**), com detecção dinâmica de pasta e verificação instantânea de timestamps do frontend (`pythonw.exe` direto quando em dia, fallback para `iniciar.bat` quando precisa instalar/recompilar).
+  - Atualizado `iniciar.bat` para gerar `GitWatch.exe` automaticamente na máquina local se ainda não existir.
+  - Adicionados `GitWatch.exe` e `*.lnk` ao `.gitignore`.
+- **Documentação Relacionada:** [doc/23_launcher_nativo_gitwatch_exe.md](doc/23_launcher_nativo_gitwatch_exe.md)

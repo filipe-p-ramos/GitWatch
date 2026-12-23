@@ -34,6 +34,8 @@ client_secret*.json
 *.sqlite3
 
 # Artefatos temporários de build/sistema
+GitWatch.exe
+*.lnk
 Thumbs.db
 desktop.ini
 .DS_Store
