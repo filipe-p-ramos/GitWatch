@@ -93,7 +93,7 @@ export default function SettingsDrawer({
   const [modelsSource, setModelsSource] = useState("suggested");
   const [modelsNotice, setModelsNotice] = useState("");
   const [modelsLoading, setModelsLoading] = useState(false);
-  const [appVersion, setAppVersion] = useState("0.2.0");
+  const [appVersion, setAppVersion] = useState("0.2.5");
 
   useEffect(() => {
     if (!open || tab !== "about") return;

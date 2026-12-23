@@ -33,7 +33,7 @@ Acompanhe vários projetos lado a lado, visualize a timeline unificada de commit
 
 ### Opção 1 — Instalador oficial (Recomendado)
 
-1. Baixe **`GitWatch-Setup-v0.2.0.exe`** na página de [**Releases**](https://github.com/filipe-p-ramos/GitWatch/releases/tag/v0.2.0).
+1. Baixe **`GitWatch-Setup-v0.2.5.exe`** na página de [**Releases**](https://github.com/filipe-p-ramos/GitWatch/releases/tag/v0.2.5).
 2. Execute o instalador, escolha a pasta (padrão: `%LOCALAPPDATA%\Programs\GitWatch` — **não requer administrador**) e clique em **Instalar**.
 3. Ele extrai o app já com a interface compilada (**não precisa de Node.js**), cria o ambiente Python (`.venv`), instala as dependências e cria os atalhos na **Área de Trabalho** e no **Menu Iniciar**.
 
@@ -64,6 +64,7 @@ Nos próximos usos, basta dar duplo clique em **`GitWatch.exe`** — ele abre in
 ## Recursos Principais
 
 - **Painel Multi-Repositório:** Adicione uma pasta raiz e o GitWatch descobre todos os projetos Git automaticamente — ou gerencie e **remova/restaure repositórios individuais** com 1 clique pelo botão **Excluir** (sem apagar nenhum arquivo do computador).
+- **Pull Requests com Merge e Menu de Botão Direito:** Visualize PRs abertos no resumo, no card do repositório e na timeline (`#N`), inspecione status de conflito e checks de CI e faça **Merge**, **Squash & Merge**, **Rebase & Merge** (com `fetch` + `pull` automático seguro), atualize a branch ou feche o PR direto pelo GitWatch.
 - **Importação Direta do GitHub:** Clique em **GitHub** na barra de resumo para buscar repositórios públicos e privados da sua conta (ou colar uma URL HTTPS), escolher onde salvar no computador e começar a monitorar imediatamente.
 - **Timeline Unificada em Tempo Real:** Acompanhe commits e atualizações remotas de todos os projetos em ordem cronológica, com filtro por repositório e alerta visual pulsante para novidades.
 - **Ações Rápidas de Git:** Indicadores compactos clicáveis (`↓` *Pull All*, `●` alterados, `↑` *Push All*, `✓` remoto em dia), `Fetch`, `Pull`, `Push`, `Stage/Unstage`, `Commit` (`Ctrl+Enter`), `Commit & Push` e visualizador de `diff` colorido.
@@ -106,7 +107,7 @@ GitWatch/
 ├── backend/        # Núcleo FastAPI, WebSocket, motor Git assíncrono e integração Windows
 ├── frontend/       # Interface React + Vite (build gerado em frontend/dist/)
 ├── assets/         # Ícones oficiais e capturas de tela da documentação
-├── doc/            # Memoriais técnicos sequenciais de arquitetura (01..26)
+├── doc/            # Memoriais técnicos sequenciais de arquitetura (01..31)
 ├── data/           # Preferências locais (ignorado pelo Git)
 ├── logs/           # Auditoria diária local (ignorado pelo Git)
 ├── .env.example    # Modelo vazio das variáveis locais

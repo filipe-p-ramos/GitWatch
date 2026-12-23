@@ -10,8 +10,8 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("GitWatch Setup")]
 [assembly: AssemblyDescription("Instalador oficial do GitWatch para Windows")]
 [assembly: AssemblyProduct("GitWatch")]
-[assembly: AssemblyVersion("0.2.0.0")]
-[assembly: AssemblyFileVersion("0.2.0.0")]
+[assembly: AssemblyVersion("0.2.5.0")]
+[assembly: AssemblyFileVersion("0.2.5.0")]
 
 namespace GitWatchSetup
 {
@@ -29,7 +29,7 @@ namespace GitWatchSetup
     internal sealed class SetupForm : Form
     {
         private const string AppName = "GitWatch";
-        private const string AppVersion = "0.2.0";
+        private const string AppVersion = "0.2.5";
         private const string PayloadResourceName = "GitWatch.payload.zip";
 
         private readonly TextBox _txtPath;

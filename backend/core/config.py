@@ -13,7 +13,7 @@ LOGS_DIR: Path = BASE_DIR / "logs"
 ASSETS_DIR: Path = BASE_DIR / "assets"
 FRONTEND_DIST_DIR: Path = BASE_DIR / "frontend" / "dist"
 CONFIG_PATH: Path = DATA_DIR / "config.json"
-APP_VERSION: str = "0.2.0"
+APP_VERSION: str = "0.2.5"
 APP_NAME: str = "GitWatch"
 
 _config_lock = threading.Lock()

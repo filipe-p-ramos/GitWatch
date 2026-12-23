@@ -7,8 +7,8 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("GitWatch")]
 [assembly: AssemblyDescription("GitWatch — Monitor Git Multi-Repositório Portable")]
 [assembly: AssemblyProduct("GitWatch")]
-[assembly: AssemblyVersion("0.2.0.0")]
-[assembly: AssemblyFileVersion("0.2.0.0")]
+[assembly: AssemblyVersion("0.2.5.0")]
+[assembly: AssemblyFileVersion("0.2.5.0")]
 
 namespace GitWatchLauncher
 {

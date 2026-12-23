@@ -301,4 +301,15 @@ Este documento registra as decisões de engenharia, marcos de entrega e evoluç�
   - `models.py`, `monitor_service.py` e `api.py`: adicionados `PRMergeRequest`, polling paralelo de PRs abertos, anotação automática na timeline (`_annotate_timeline_with_prs()`), notificações idempotentes de novos PRs, auditoria (`PR_MERGE`, `PR_UPDATE_BRANCH`, `PR_CLOSE`), `git fetch` + `git pull` automático seguro pós-merge (apenas se branch local limpa e igual à base) e 5 rotas protegidas em `/api/repos/{repo_id}/prs`.
   - `PullRequestMenu.jsx`, `PullRequestDrawer.jsx`, `RepoCard.jsx`, `TimelineGraph.jsx`, `App.jsx` e `styles.css`: badge `PR N` na barra de resumo e no card, bloco de PRs abertos no card expandido, badge `#N` nos commits correspondentes na timeline, **menu de contexto com botão direito** (`Merge`, `Squash`, `Rebase`, `Atualizar branch`, `Abrir no GitHub`, `Fechar PR`) e drawer de detalhes sem `dangerouslySetInnerHTML`.
   - `frontend/dist/` recompilado via `npm run build` e validado com `py_compile` + testes unitários.
+  - Recompilado `GitWatch-Setup-v0.2.0.exe` (`296.5 KB`) e atualizado o asset e as notas da **GitHub Release `v0.2.0`**.
 - **Documentação Relacionada:** [doc/30_suporte_pull_requests_merge_context_menu.md](doc/30_suporte_pull_requests_merge_context_menu.md)
+
+---
+
+### [2026-12-23] - Marco 31: Bump de Versão e Nova Release `v0.2.5`
+- **Status / Objetivo / Motivação:** Avançar a numeração da release de `v0.2.0` para **`v0.2.5`** após as melhorias acumuladas (especialmente o suporte completo a Pull Requests do Marco 30), mantendo histórico limpo de versões no GitHub.
+- **Decisões Técnicas / Ações Realizadas:**
+  - Atualizada a versão para **`0.2.5`** em `backend/core/config.py`, `backend/desktop/GitWatchLauncher.cs`, `frontend/src/components/SettingsDrawer.jsx`, `installer/build_installer.ps1`, `installer/GitWatchSetup.cs` e `README.md`.
+  - Recompilados `frontend/dist/`, `GitWatch.exe` e `installer/dist/GitWatch-Setup-v0.2.5.exe`.
+  - Criada a tag `v0.2.5`, enviado push para `origin/main` e publicada a **GitHub Release `v0.2.5`** como *latest*.
+- **Documentação Relacionada:** [doc/31_bump_versao_e_release_v025.md](doc/31_bump_versao_e_release_v025.md)

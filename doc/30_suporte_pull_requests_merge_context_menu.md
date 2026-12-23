@@ -44,3 +44,4 @@ Integrar a listagem, visualização e gerenciamento de **Pull Requests abertos**
 - `py_compile` executado sem erros nos 5 módulos backend alterados.
 - `npm run build` concluído com sucesso (`frontend/dist/` atualizado).
 - Testes unitários confirmando `parse_github_slug` (HTTPS, SSH e bloqueio de URLs inválidas/traversal), validação de slug/número de PR, schema `PRMergeRequest` e associação automática em `_annotate_timeline_with_prs()`.
+- Instalador `installer/dist/GitWatch-Setup-v0.2.0.exe` recompilado (`296.5 KB` / `303616` bytes) e publicado na **GitHub Release `v0.2.0`**, com notas da release atualizadas.
