@@ -235,3 +235,22 @@ Este documento registra as decisões de engenharia, marcos de entrega e evoluç�
   - Atualizado `iniciar.bat` para gerar `GitWatch.exe` automaticamente na máquina local se ainda não existir.
   - Adicionados `GitWatch.exe` e `*.lnk` ao `.gitignore`.
 - **Documentação Relacionada:** [doc/23_launcher_nativo_gitwatch_exe.md](doc/23_launcher_nativo_gitwatch_exe.md)
+
+---
+
+### [2026-12-23] - Marco 24: Gerenciador Fácil para Remover e Restaurar Repositórios
+- **Status / Objetivo / Motivação:** Permitir remover um repositório específico da lista (como `GitWatch`) mesmo quando ele divide a mesma pasta pai com outros projetos, com acesso rápido direto na barra de resumo ao lado de **Pasta**, **GitHub** e **Fetch**.
+- **Decisões Técnicas / Ações Realizadas:**
+  - `config.py`, `models.py`, `monitor_service.py` e `api.py`: adicionados `ignored_repos`, `action_remove_repo()` (remove entrada direta ou oculta individualmente sem afetar irmãos da pasta pai), `action_restore_ignored_repo()` e rotas protegidas `POST /api/repos/{repo_id}/remove` e `POST /api/repos/restore`.
+  - `ManageReposDrawer.jsx`, `App.jsx` e `styles.css`: adicionado botão compacto de lixeira na barra de resumo e modal dedicado com remoção em 1 clique, aviso de que nada é apagado do disco, seção para **Restaurar** itens ocultados e gerenciamento de pastas raiz.
+- **Documentação Relacionada:** [doc/24_gerenciador_remover_restaurar_repositorios.md](doc/24_gerenciador_remover_restaurar_repositorios.md)
+
+---
+
+### [2026-12-23] - Marco 25: Compactação da Barra de Resumo e Rótulo no Botão Excluir
+- **Status / Objetivo / Motivação:** Evitar quebra em duas linhas e corte lateral na `.summary-bar` quando há atualizações remotas, transformar `Remoto em dia` em ícone quadradinho verde com tooltip e padronizar o botão da lixeira com o rótulo **Excluir**.
+- **Decisões Técnicas / Ações Realizadas:**
+  - `App.jsx` e `styles.css`: `Remoto em dia` substituído por ícone quadradinho verde (`24×24px`, `Check`, tooltip completo), indicadores compactados (`↓ N` já faz `Pull All`, `● N`, `↑ N` faz `Push All`), botão `Pull All` redundante removido e 4 ações padronizadas em uma linha (**`Pasta`**, **`GitHub`**, **`Fetch`**, **`Excluir`**).
+  - `config.py` e `launcher.py`: largura padrão do painel ajustada de `440px` para **`465px`** (`465×820`, meio-termo equilibrado) para oferecer mais espaço horizontal na barra de resumo e na timeline.
+  - Bundle `frontend/dist/` recompilado via `npm run build`.
+- **Documentação Relacionada:** [doc/25_compactacao_summary_bar_e_rotulo_excluir.md](doc/25_compactacao_summary_bar_e_rotulo_excluir.md)

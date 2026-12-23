@@ -13,6 +13,18 @@ class FolderDeleteRequest(BaseModel):
     path: str = Field(..., min_length=2, max_length=500)
 
 
+class IgnoredRepoRestoreRequest(BaseModel):
+    path: str = Field(..., min_length=2, max_length=500)
+
+    @field_validator("path")
+    @classmethod
+    def reject_null_bytes(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned or "\x00" in cleaned:
+            raise ValueError("Caminho inválido.")
+        return cleaned
+
+
 class CommitRequest(BaseModel):
     message: str = Field(..., min_length=1, max_length=2000)
     stage_all: bool = True

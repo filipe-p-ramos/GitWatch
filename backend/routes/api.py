@@ -14,6 +14,7 @@ from backend.schemas.models import (
     FolderCreateRequest,
     FolderDeleteRequest,
     GithubCloneRequest,
+    IgnoredRepoRestoreRequest,
     SettingsUpdateRequest,
     StageRequest,
     WindowModeRequest,
@@ -158,6 +159,19 @@ def build_api_router(monitor: MonitorService, ws_manager: ConnectionManager) -> 
     @router.post("/api/actions/push-all", dependencies=protected)
     async def push_all() -> dict[str, object]:
         return await monitor.push_all()
+
+    @router.post("/api/repos/{repo_id}/remove", dependencies=protected)
+    async def repo_remove(repo_id: str) -> dict[str, object]:
+        try:
+            state = await monitor.action_remove_repo(repo_id)
+            return {"message": "Repositório removido da lista de monitoramento.", "state": state}
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @router.post("/api/repos/restore", dependencies=protected)
+    async def repo_restore(body: IgnoredRepoRestoreRequest) -> dict[str, object]:
+        state = await monitor.action_restore_ignored_repo(body.path)
+        return {"message": "Repositório restaurado na lista.", "state": state}
 
     @router.post("/api/folders", dependencies=protected)
     async def add_folder(body: FolderCreateRequest) -> dict[str, object]:

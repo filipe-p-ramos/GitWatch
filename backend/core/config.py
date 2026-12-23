@@ -20,6 +20,7 @@ _config_lock = threading.Lock()
 
 DEFAULT_CONFIG: dict[str, Any] = {
     "watched_folders": [],
+    "ignored_repos": [],
     "poll_interval_seconds": 45,
     "notifications_enabled": True,
     "notify_on_remote_commits": True,
@@ -37,7 +38,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "monitoring_paused": False,
     "scan_depth": 2,
     "window_mode": "panel",
-    "panel_bounds": {"x": None, "y": None, "width": 440, "height": 820},
+    "panel_bounds": {"x": None, "y": None, "width": 465, "height": 820},
     "taskbar_bounds": {"x": None, "y": None, "width": 420, "height": 38},
     "dock_position": "overlay",  # "overlay" (em cima da barra) ou "above" (acima da barra)
     "taskbar_locked": False,

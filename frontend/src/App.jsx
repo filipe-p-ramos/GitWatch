@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, FolderPlus, Github, RefreshCw } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, FolderPlus, Github, RefreshCw, Trash2 } from "lucide-react";
 import { apiRequest, buildWsUrl, getDesktopBridge } from "./lib/api.js";
 import TitleBar from "./components/TitleBar.jsx";
 import RepoCard from "./components/RepoCard.jsx";
@@ -9,12 +9,14 @@ import DiffDrawer from "./components/DiffDrawer.jsx";
 import LoginScreen from "./components/LoginScreen.jsx";
 import SettingsDrawer from "./components/SettingsDrawer.jsx";
 import CloneGithubDrawer from "./components/CloneGithubDrawer.jsx";
+import ManageReposDrawer from "./components/ManageReposDrawer.jsx";
 
 export default function App() {
   const [snapshot, setSnapshot] = useState({
     authenticated: false,
     config: {
       watched_folders: [],
+      ignored_repos: [],
       monitoring_paused: false,
       poll_interval_seconds: 45,
       notifications_enabled: true,
@@ -49,6 +51,7 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState("general");
   const [cloneOpen, setCloneOpen] = useState(false);
+  const [manageOpen, setManageOpen] = useState(false);
 
   const toastTimer = useRef(null);
   const wsRef = useRef(null);
@@ -216,6 +219,38 @@ export default function App() {
     }
   };
 
+  const handleRemoveRepo = async (repoId, repoName) => {
+    try {
+      const res = await apiRequest(`/api/repos/${repoId}/remove`, {
+        method: "POST",
+      });
+      if (res?.state) setSnapshot(res.state);
+      setExpandedRepos((prev) => {
+        const next = { ...prev };
+        delete next[repoId];
+        return next;
+      });
+      if (focusedRepoId === repoId) setFocusedRepoId(null);
+      if (timelineFilter === repoId) setTimelineFilter("all");
+      showToast(`${repoName || "Repositório"} removido da lista (arquivos mantidos no disco).`);
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  };
+
+  const handleRestoreRepo = async (repoPath) => {
+    try {
+      const res = await apiRequest("/api/repos/restore", {
+        method: "POST",
+        body: JSON.stringify({ path: repoPath }),
+      });
+      if (res?.state) setSnapshot(res.state);
+      showToast("Repositório restaurado na lista!", "success");
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  };
+
   const handleUpdateSettings = async (updates) => {
     try {
       const state = await apiRequest("/api/settings", {
@@ -316,6 +351,7 @@ export default function App() {
       });
       setSettingsOpen(false);
       setCloneOpen(false);
+      setManageOpen(false);
       setDiffState(null);
       setExpandedRepos({});
       setFocusedRepoId(null);
@@ -443,6 +479,7 @@ export default function App() {
         onSwitchTaskbar={() => switchWindowMode("taskbar")}
         onOpenSettings={() => {
           setCloneOpen(false);
+          setManageOpen(false);
           if (settingsOpen && settingsTab === "general") {
             setSettingsOpen(false);
           } else {
@@ -452,6 +489,7 @@ export default function App() {
         }}
         onOpenAccount={() => {
           setCloneOpen(false);
+          setManageOpen(false);
           setSettingsTab("account");
           setSettingsOpen(true);
         }}
@@ -473,41 +511,51 @@ export default function App() {
         <div className="summary-stats">
           {summary.behind_repos > 0 ? (
             <button
-              className="stat-pill behind"
+              type="button"
+              className="stat-pill compact behind"
               onClick={handlePullAll}
-              title="Clique para baixar todos os projetos com novidade"
+              title={`${summary.behind_commits} commit(s) novo(s) em ${summary.behind_repos} repositório(s) — Clique para baixar tudo (Pull All)`}
+              aria-label="Baixar atualizações pendentes (Pull All)"
             >
-              <ArrowDown size={11} /> {summary.behind_commits} novo(s)
+              <ArrowDown size={11} /> {summary.behind_commits}
             </button>
           ) : (
-            <span className="stat-pill ok">Remoto em dia</span>
+            <span
+              className="stat-icon-ok"
+              title="Remoto em dia — todos os repositórios estão atualizados"
+              aria-label="Remoto em dia"
+            >
+              <Check size={13} strokeWidth={2.6} />
+            </span>
           )}
           {summary.dirty_repos > 0 && (
-            <span className="stat-pill dirty">● {summary.dirty_repos} alterado(s)</span>
+            <span
+              className="stat-pill compact dirty"
+              title={`${summary.dirty_repos} repositório(s) com alterações locais pendentes`}
+              aria-label={`${summary.dirty_repos} alterado(s)`}
+            >
+              <span className="stat-dot" aria-hidden="true" /> {summary.dirty_repos}
+            </span>
           )}
           {summary.ahead_repos > 0 && (
             <button
               type="button"
-              className="stat-pill ahead"
+              className="stat-pill compact ahead"
               onClick={handlePushAll}
               disabled={pushingAll}
-              title={`Clique para enviar (Push All) ${summary.ahead_commits || summary.ahead_repos} commit(s) em ${summary.ahead_repos} projeto(s)`}
+              title={`${summary.ahead_commits || summary.ahead_repos} commit(s) em ${summary.ahead_repos} projeto(s) — Clique para enviar tudo (Push All)`}
+              aria-label="Enviar commits pendentes (Push All)"
             >
               {pushingAll ? <RefreshCw size={11} className="spin" /> : <ArrowUp size={11} />}
-              {pushingAll ? "Enviando..." : `${summary.ahead_repos} p/ push`}
+              {summary.ahead_repos}
             </button>
           )}
         </div>
 
         <div className="summary-btns">
-          {summary.behind_repos > 0 && (
-            <button className="chip-btn primary" onClick={handlePullAll}>
-              <ArrowDown size={11} /> Pull All
-            </button>
-          )}
           <button
             type="button"
-            className="chip-btn"
+            className="chip-btn summary-action-btn"
             onClick={handlePickFolder}
             title="Adicionar pasta local de projetos"
           >
@@ -515,9 +563,10 @@ export default function App() {
           </button>
           <button
             type="button"
-            className="chip-btn"
+            className="chip-btn summary-action-btn"
             onClick={() => {
               setSettingsOpen(false);
+              setManageOpen(false);
               setCloneOpen(true);
             }}
             title="Buscar e clonar um repositório direto do GitHub"
@@ -526,12 +575,24 @@ export default function App() {
           </button>
           <button
             type="button"
-            className="chip-btn"
+            className="chip-btn summary-action-btn"
             onClick={handleFetchAll}
             disabled={summary.is_fetching}
             title="Verificar atualizações em todos os repositórios (Fetch All)"
           >
             <RefreshCw size={11} className={summary.is_fetching ? "spin" : ""} /> Fetch
+          </button>
+          <button
+            type="button"
+            className="chip-btn summary-action-btn manage-btn"
+            onClick={() => {
+              setSettingsOpen(false);
+              setCloneOpen(false);
+              setManageOpen(true);
+            }}
+            title="Gerenciar e remover repositórios da lista (sem apagar arquivos do PC)"
+          >
+            <Trash2 size={11} /> Excluir
           </button>
         </div>
       </div>
@@ -613,6 +674,21 @@ export default function App() {
       </footer>
 
       <DiffDrawer diffState={diffState} onClose={() => setDiffState(null)} />
+      <ManageReposDrawer
+        open={manageOpen}
+        repos={repos}
+        watchedFolders={config.watched_folders || []}
+        ignoredRepos={config.ignored_repos || []}
+        onClose={() => setManageOpen(false)}
+        onRemoveRepo={handleRemoveRepo}
+        onRestoreRepo={handleRestoreRepo}
+        onAddFolder={handlePickFolder}
+        onRemoveFolder={handleRemoveFolder}
+        onOpenCloneGithub={() => {
+          setManageOpen(false);
+          setCloneOpen(true);
+        }}
+      />
       <CloneGithubDrawer
         open={cloneOpen}
         watchedFolders={config.watched_folders || []}

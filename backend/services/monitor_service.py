@@ -271,8 +271,20 @@ class MonitorService:
         self._update_badge()
         await self.ws.broadcast("state", self.get_snapshot())
 
+    def _ignored_repo_set(self) -> set[str]:
+        ignored: set[str] = set()
+        for raw in self.config.get("ignored_repos", []):
+            try:
+                norm = str(Path(str(raw).strip()).expanduser().resolve()).rstrip("\\/").lower()
+            except Exception:
+                norm = str(raw).strip().rstrip("\\/").lower()
+            if norm:
+                ignored.add(norm)
+        return ignored
+
     async def _discover_all(self) -> None:
         depth = int(self.config.get("scan_depth", 2))
+        ignored = self._ignored_repo_set()
         new_registry: dict[str, tuple[Path, str]] = {}
         for raw_folder in list(self.config.get("watched_folders", [])):
             try:
@@ -281,10 +293,13 @@ class MonitorService:
                 continue
             repos = await asyncio.to_thread(discover_git_repos, folder, depth)
             for repo_path in repos:
+                norm_repo = str(repo_path.resolve()).rstrip("\\/").lower()
+                if norm_repo in ignored:
+                    continue
                 rid = make_repo_id(repo_path)
                 new_registry[rid] = (repo_path, str(folder))
         self._repo_registry = new_registry
-        # Remove estados de repositórios que saíram das pastas monitoradas
+        # Remove estados de repositórios que saíram das pastas monitoradas ou foram ocultados
         stale_ids = [rid for rid in self._repo_states if rid not in new_registry]
         for rid in stale_ids:
             self._repo_states.pop(rid, None)
@@ -698,6 +713,14 @@ class MonitorService:
 
         added_folder: str | None = None
         if monitor_mode in {"repo", "parent"}:
+            # Se o usuário clonou novamente um repo que estava oculto, restaura-o automaticamente
+            target_norm = str(target_dir).rstrip("\\/").lower()
+            ignored_list = list(self.config.get("ignored_repos", []))
+            new_ignored = [p for p in ignored_list if self._norm_path_key(p) != target_norm]
+            if len(new_ignored) != len(ignored_list):
+                self.config["ignored_repos"] = new_ignored
+                save_config(self.config)
+
             if self._is_path_already_watched(target_dir):
                 self._watcher_restart.set()
                 await self.rescan_and_refresh(fetch_remote=False)
@@ -798,18 +821,79 @@ class MonitorService:
         self._emit_log("INFO", "AI_COMMIT", f"Mensagem gerada via {provider}.", rpath.name)
         return message
 
-    # --- Gerenciamento de pastas e configurações ---
+    def _norm_path_key(self, raw_path: str) -> str:
+        try:
+            return str(Path(str(raw_path).strip()).expanduser().resolve()).rstrip("\\/").lower()
+        except Exception:
+            return str(raw_path).strip().rstrip("\\/").lower()
+
+    # --- Gerenciamento de pastas, remoção individual e configurações ---
     async def add_folder(self, raw_path: str) -> dict[str, Any]:
         folder = normalize_folder_path(raw_path)
         folder_str = str(folder)
+        folder_key = self._norm_path_key(folder_str)
         folders = list(self.config.get("watched_folders", []))
-        if folder_str.lower() not in {f.lower() for f in folders}:
+        changed = False
+        # Se o usuário adicionou explicitamente um repositório que estava oculto, restaura-o
+        ignored = list(self.config.get("ignored_repos", []))
+        new_ignored = [p for p in ignored if self._norm_path_key(p) != folder_key]
+        if len(new_ignored) != len(ignored):
+            self.config["ignored_repos"] = new_ignored
+            changed = True
+        if folder_key not in {self._norm_path_key(f) for f in folders}:
             folders.append(folder_str)
             self.config["watched_folders"] = folders
-            save_config(self.config)
+            changed = True
             self._emit_log("INFO", "FOLDER_ADD", f"Pasta adicionada: {folder_str}")
+        if changed:
+            save_config(self.config)
             self._watcher_restart.set()
             await self.rescan_and_refresh(fetch_remote=True)
+        return self.get_snapshot()
+
+    async def action_remove_repo(self, repo_id: str) -> dict[str, Any]:
+        """
+        Remove um repositório da lista de monitoramento (SEM apagar arquivos do disco).
+        - Se o próprio repositório estiver em watched_folders, remove essa entrada.
+        - Se vier de uma pasta pai monitorada, adiciona-o em ignored_repos para não afetar os demais.
+        """
+        repo_path, _ = self.resolve_repo(repo_id)
+        repo_str = str(repo_path.resolve())
+        repo_key = self._norm_path_key(repo_str)
+
+        folders = list(self.config.get("watched_folders", []))
+        kept_folders = [f for f in folders if self._norm_path_key(f) != repo_key]
+        removed_direct = len(kept_folders) != len(folders)
+
+        if removed_direct:
+            self.config["watched_folders"] = kept_folders
+            action_desc = "entrada direta removida de pastas monitoradas"
+        else:
+            ignored = list(self.config.get("ignored_repos", []))
+            if repo_key not in {self._norm_path_key(p) for p in ignored}:
+                ignored.append(repo_str)
+                self.config["ignored_repos"] = ignored
+            action_desc = "ocultado da lista (pasta pai mantida)"
+
+        save_config(self.config)
+        self._prev_dirty_counts.pop(repo_id, None)
+        self._local_notify_last.pop(repo_id, None)
+        self._error_notify_last.pop(repo_id, None)
+        self._emit_log("INFO", "REPO_REMOVE", f"Repositório removido do monitoramento ({action_desc}).", repo_path.name)
+        self._watcher_restart.set()
+        await self.rescan_and_refresh(fetch_remote=False)
+        return self.get_snapshot()
+
+    async def action_restore_ignored_repo(self, raw_path: str) -> dict[str, Any]:
+        target_key = self._norm_path_key(raw_path)
+        ignored = list(self.config.get("ignored_repos", []))
+        new_ignored = [p for p in ignored if self._norm_path_key(p) != target_key]
+        if len(new_ignored) != len(ignored):
+            self.config["ignored_repos"] = new_ignored
+            save_config(self.config)
+            self._emit_log("INFO", "REPO_RESTORE", f"Repositório restaurado no monitoramento: {raw_path}")
+            self._watcher_restart.set()
+            await self.rescan_and_refresh(fetch_remote=False)
         return self.get_snapshot()
 
     async def remove_folder(self, raw_path: str) -> dict[str, Any]:

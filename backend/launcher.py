@@ -76,7 +76,7 @@ class GitWatchDesktop:
         self._current_mode: str = "panel"
         self._quitting = False
         self._interacting = False
-        self._saved_panel_size: tuple[int, int] = (440, 820)
+        self._saved_panel_size: tuple[int, int] = (465, 820)
         self._saved_taskbar_size: tuple[int, int] = (380, 38)
         self._load_saved_sizes()
 
@@ -92,7 +92,7 @@ class GitWatchDesktop:
         cfg = load_config()
         pb = cfg.get("panel_bounds", {})
         tb = cfg.get("taskbar_bounds", {})
-        self._saved_panel_size = (int(pb.get("width") or 440), int(pb.get("height") or 820))
+        self._saved_panel_size = (int(pb.get("width") or 465), int(pb.get("height") or 820))
         self._saved_taskbar_size = (int(tb.get("width") or 420), int(tb.get("height") or 38))
         self._taskbar_locked_pos: tuple[int, int] | None = None
         if cfg.get("taskbar_locked") and tb.get("x") is not None and tb.get("y") is not None:
@@ -387,13 +387,13 @@ class GitWatchDesktop:
             x, y, w, h = clamp_rect_to_screen(
                 int(pb["x"]),
                 int(pb["y"]),
-                int(pb.get("width") or self._saved_panel_size[0] or 440),
+                int(pb.get("width") or self._saved_panel_size[0] or 465),
                 int(pb.get("height") or self._saved_panel_size[1] or 820),
                 allow_straddle=False,
             )
         else:
             anchor = self._current_window_center()
-            x, y, w, h = compute_panel_position(440, 820, anchor_point=anchor)
+            x, y, w, h = compute_panel_position(465, 820, anchor_point=anchor)
         self._current_mode = "panel"
         self._persist_mode("panel")
         try:
@@ -564,7 +564,7 @@ class GitWatchDesktop:
         )
         self.tray.start()
 
-        lw, lh = 440, 820
+        lw, lh = 465, 820
         px, py, pw, ph = compute_panel_position(lw, lh)
         self.window = webview.create_window(
             title=APP_NAME,
