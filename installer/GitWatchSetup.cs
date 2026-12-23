@@ -54,8 +54,8 @@ namespace GitWatchSetup
             MaximizeBox = false;
             MinimizeBox = true;
             ClientSize = new Size(520, 415);
-            BackColor = Color.FromArgb(24, 24, 24);
-            ForeColor = Color.FromArgb(232, 232, 234);
+            BackColor = Color.FromArgb(248, 250, 252);
+            ForeColor = Color.FromArgb(15, 23, 42);
             Font = new Font("Segoe UI", 9f, FontStyle.Regular);
 
             try
@@ -72,13 +72,13 @@ namespace GitWatchSetup
             {
                 Dock = DockStyle.Top,
                 Height = 68,
-                BackColor = Color.FromArgb(22, 22, 22),
+                BackColor = Color.White,
             };
             var lblTitle = new Label
             {
                 Text = "Instalar " + AppName + "  v" + AppVersion,
                 Font = new Font("Segoe UI", 13.5f, FontStyle.Bold),
-                ForeColor = Color.FromArgb(232, 232, 234),
+                ForeColor = Color.FromArgb(15, 23, 42),
                 Location = new Point(20, 12),
                 AutoSize = true,
             };
@@ -86,7 +86,7 @@ namespace GitWatchSetup
             {
                 Text = "Monitor Git multi-repositório portable para Windows",
                 Font = new Font("Segoe UI", 9f, FontStyle.Regular),
-                ForeColor = Color.FromArgb(161, 161, 170),
+                ForeColor = Color.FromArgb(71, 85, 105),
                 Location = new Point(21, 39),
                 AutoSize = true,
             };
@@ -94,7 +94,7 @@ namespace GitWatchSetup
             {
                 Dock = DockStyle.Bottom,
                 Height = 1,
-                BackColor = Color.FromArgb(49, 49, 53),
+                BackColor = Color.FromArgb(226, 232, 240),
             };
             header.Controls.Add(lblTitle);
             header.Controls.Add(lblSub);
@@ -107,7 +107,7 @@ namespace GitWatchSetup
                 Text = "Pasta de instalação:",
                 Location = new Point(20, 84),
                 AutoSize = true,
-                ForeColor = Color.FromArgb(200, 200, 208),
+                ForeColor = Color.FromArgb(51, 65, 85),
             };
             Controls.Add(lblPath);
 
@@ -121,8 +121,8 @@ namespace GitWatchSetup
                 Text = defaultDir,
                 Location = new Point(20, 106),
                 Size = new Size(382, 24),
-                BackColor = Color.FromArgb(44, 44, 48),
-                ForeColor = Color.FromArgb(232, 232, 234),
+                BackColor = Color.White,
+                ForeColor = Color.FromArgb(15, 23, 42),
                 BorderStyle = BorderStyle.FixedSingle,
             };
             Controls.Add(_txtPath);
@@ -133,11 +133,11 @@ namespace GitWatchSetup
                 Location = new Point(410, 104),
                 Size = new Size(90, 26),
                 FlatStyle = FlatStyle.Flat,
-                BackColor = Color.FromArgb(37, 37, 40),
-                ForeColor = Color.FromArgb(232, 232, 234),
+                BackColor = Color.White,
+                ForeColor = Color.FromArgb(30, 41, 59),
                 Cursor = Cursors.Hand,
             };
-            _btnBrowse.FlatAppearance.BorderColor = Color.FromArgb(63, 63, 70);
+            _btnBrowse.FlatAppearance.BorderColor = Color.FromArgb(203, 213, 225);
             _btnBrowse.Click += OnBrowseClick;
             Controls.Add(_btnBrowse);
 
@@ -148,7 +148,7 @@ namespace GitWatchSetup
                 Checked = true,
                 Location = new Point(20, 140),
                 AutoSize = true,
-                ForeColor = Color.FromArgb(215, 215, 222),
+                ForeColor = Color.FromArgb(30, 41, 59),
             };
             _chkStartMenu = new CheckBox
             {
@@ -156,7 +156,7 @@ namespace GitWatchSetup
                 Checked = true,
                 Location = new Point(20, 164),
                 AutoSize = true,
-                ForeColor = Color.FromArgb(215, 215, 222),
+                ForeColor = Color.FromArgb(30, 41, 59),
             };
             _chkLaunch = new CheckBox
             {
@@ -164,7 +164,7 @@ namespace GitWatchSetup
                 Checked = true,
                 Location = new Point(20, 188),
                 AutoSize = true,
-                ForeColor = Color.FromArgb(215, 215, 222),
+                ForeColor = Color.FromArgb(30, 41, 59),
             };
             Controls.Add(_chkDesktop);
             Controls.Add(_chkStartMenu);
@@ -176,7 +176,7 @@ namespace GitWatchSetup
                 Text = "Pronto para instalar. Não requer privilégios de administrador.",
                 Location = new Point(20, 220),
                 Size = new Size(480, 18),
-                ForeColor = Color.FromArgb(161, 161, 170),
+                ForeColor = Color.FromArgb(71, 85, 105),
             };
             Controls.Add(_lblStatus);
 
@@ -198,8 +198,8 @@ namespace GitWatchSetup
                 Multiline = true,
                 ReadOnly = true,
                 ScrollBars = ScrollBars.Vertical,
-                BackColor = Color.FromArgb(18, 18, 20),
-                ForeColor = Color.FromArgb(180, 180, 190),
+                BackColor = Color.FromArgb(241, 245, 249),
+                ForeColor = Color.FromArgb(51, 65, 85),
                 BorderStyle = BorderStyle.FixedSingle,
                 Font = new Font("Consolas", 8.2f, FontStyle.Regular),
             };
@@ -217,7 +217,7 @@ namespace GitWatchSetup
                 Font = new Font("Segoe UI", 9f, FontStyle.Bold),
                 Cursor = Cursors.Hand,
             };
-            _btnInstall.FlatAppearance.BorderColor = Color.FromArgb(55, 148, 255);
+            _btnInstall.FlatAppearance.BorderColor = Color.FromArgb(14, 99, 156);
             _btnInstall.Click += OnInstallClick;
             Controls.Add(_btnInstall);
 
@@ -227,11 +227,11 @@ namespace GitWatchSetup
                 Location = new Point(414, 372),
                 Size = new Size(86, 30),
                 FlatStyle = FlatStyle.Flat,
-                BackColor = Color.FromArgb(37, 37, 40),
-                ForeColor = Color.FromArgb(232, 232, 234),
+                BackColor = Color.White,
+                ForeColor = Color.FromArgb(30, 41, 59),
                 Cursor = Cursors.Hand,
             };
-            _btnCancel.FlatAppearance.BorderColor = Color.FromArgb(63, 63, 70);
+            _btnCancel.FlatAppearance.BorderColor = Color.FromArgb(203, 213, 225);
             _btnCancel.Click += (s, e) => Close();
             Controls.Add(_btnCancel);
 

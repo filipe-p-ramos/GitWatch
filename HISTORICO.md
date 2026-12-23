@@ -282,3 +282,12 @@ Este documento registra as decisões de engenharia, marcos de entrega e evoluç�
   - `installer/build_installer.ps1`: empacota apenas arquivos públicos (incluindo `frontend/dist/` pré-compilado e `GitWatch.exe`) com trava que aborta caso qualquer arquivo sensível apareça no staging — resultado final: **`279.5 KB`** (`50` entradas, `0` proibidas).
   - Atualizada a Release `v0.2.0` no GitHub (removido `GitWatch.exe` solto e publicado `GitWatch-Setup-v0.2.0.exe`), atualizado `README.md` e reforçado `.gitignore`.
 - **Documentação Relacionada:** [doc/28_instalador_self_extracting_setup.md](doc/28_instalador_self_extracting_setup.md)
+
+---
+
+### [2026-12-23] - Marco 29: Tema Claro no Instalador `GitWatch-Setup`
+- **Status / Objetivo / Motivação:** Trocar o tema escuro do instalador gráfico `GitWatch-Setup-v0.2.0.exe` por um tema claro moderno estilo Windows 11.
+- **Decisões Técnicas / Ações Realizadas:**
+  - `installer/GitWatchSetup.cs`: paleta atualizada para fundo `#F8FAFC`, cabeçalho branco com borda `#E2E8F0`, log `#F1F5F9`, textos escuros de alto contraste e botão primário azul `#0E639C`.
+  - Recompilado `GitWatch-Setup-v0.2.0.exe` e substituído o asset na **GitHub Release `v0.2.0`**.
+- **Documentação Relacionada:** [doc/29_tema_claro_instalador_setup.md](doc/29_tema_claro_instalador_setup.md)
