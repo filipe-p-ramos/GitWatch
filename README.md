@@ -12,7 +12,7 @@ Dê um duplo clique em:
 iniciar.bat
 ```
 
-O programa abre diretamente como um aplicativo nativo do Windows (sem janela de console preta e sem abrir aba no navegador).
+O programa abre diretamente como um aplicativo nativo do Windows (sem janela de console preta e sem abrir aba no navegador). Após atualizações via `git pull`, o `iniciar.bat` detecta automaticamente alterações no frontend ou dependências e recompila apenas quando necessário.
 
 ---
 

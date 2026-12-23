@@ -185,3 +185,13 @@ Este documento registra as decisões de engenharia, marcos de entrega e evoluç�
   - `monitor_service.py` e `api.py`: adicionados `ahead_commits`, `MonitorService.push_all()` e rota autenticada `POST /api/actions/push-all`.
   - `App.jsx` e `styles.css`: `.stat-pill.ahead` transformado em botão interativo com estado `Enviando...` e tooltip informativo.
 - **Documentação Relacionada:** [doc/18_botao_push_all_resumo.md](file:///c:/Users/filipe.ramos/Documents/Google%20Antigravity/GitWatch/doc/18_botao_push_all_resumo.md)
+
+---
+
+### [2026-12-22] - Marco 19: Rebuild Automático do Frontend no `iniciar.bat`
+- **Status / Objetivo / Motivação:** Corrigir dessincronização pós-`git pull` em que o backend novo (exigindo login) rodava com um bundle antigo em `frontend/dist/` (anterior à `LoginScreen`), impedindo o usuário de visualizar a tela de login.
+- **Decisões Técnicas / Ações Realizadas:**
+  - Recompilado `frontend/dist/` com `npm run build` para sincronizar imediatamente com os Marcos 10–18.
+  - Atualizado `iniciar.bat` com verificação automática de timestamps (`LastWriteTimeUtc`) entre `frontend/src`, `frontend/index.html`, `frontend/vite.config.js`, `package*.json` e `frontend/dist/index.html`, executando `npm install` / `npm run build` somente quando necessário (mantendo arranque rápido).
+  - Fluxo refatorado com `goto` e tratamento de erro explícito para evitar regressões de parsing no `cmd.exe`.
+- **Documentação Relacionada:** [doc/19_rebuild_automatico_frontend_iniciar_bat.md](file:///C:/Users/Filipe/Documents/Google%20Antigravity/GitWatch/doc/19_rebuild_automatico_frontend_iniciar_bat.md)
