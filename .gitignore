@@ -35,6 +35,9 @@ client_secret*.json
 
 # Artefatos temporários de build/sistema
 GitWatch.exe
+installer/dist/
+installer/_staging/
+installer/*.zip
 *.lnk
 Thumbs.db
 desktop.ini

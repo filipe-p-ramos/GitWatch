@@ -31,9 +31,15 @@ Acompanhe vários projetos lado a lado, visualize a timeline unificada de commit
 
 ## Como Iniciar
 
-### Primeira vez (após clonar ou baixar do GitHub)
+### Opção 1 — Instalador oficial (Recomendado)
 
-Por segurança e transparência, **não versionamos binários `.exe` pré-compilados** neste repositório. Dê um duplo clique em:
+1. Baixe **`GitWatch-Setup-v0.2.0.exe`** na página de [**Releases**](https://github.com/filipe-p-ramos/GitWatch/releases/tag/v0.2.0).
+2. Execute o instalador, escolha a pasta (padrão: `%LOCALAPPDATA%\Programs\GitWatch` — **não requer administrador**) e clique em **Instalar**.
+3. Ele extrai o app já com a interface compilada (**não precisa de Node.js**), cria o ambiente Python (`.venv`), instala as dependências e cria os atalhos na **Área de Trabalho** e no **Menu Iniciar**.
+
+### Opção 2 — Clonar do GitHub (Desenvolvedores)
+
+Por segurança e transparência, **não versionamos binários `.exe` pré-compilados** na árvore do Git. Após clonar, dê duplo clique em:
 
 ```text
 iniciar.bat
@@ -44,16 +50,14 @@ Na primeira execução, o `iniciar.bat`:
 2. Instala e compila a interface React/Vite (`frontend/dist/`).
 3. Gera automaticamente o inicializador local **`GitWatch.exe`** (~29 KB, com o ícone oficial embutido) usando o compilador nativo do Windows (`csc.exe`, já incluso no Windows 10/11).
 
-### Nos próximos usos
-
-Basta dar duplo clique em **`GitWatch.exe`** — ele abre instantaneamente **sem janela preta de console**. Se você atualizar o repositório via `git pull` e houver mudanças no frontend, o próprio `GitWatch.exe` detecta e dispara o rebuild automático via `iniciar.bat`.
+Nos próximos usos, basta dar duplo clique em **`GitWatch.exe`** — ele abre instantaneamente **sem janela preta de console**.
 
 ### Pré-requisitos
 
 - **Windows 10 ou 11**
 - **Git** instalado no PATH
 - **Python 3.11+**
-- **Node.js** (necessário apenas para compilar o frontend na primeira execução ou após mudanças em `frontend/`)
+- **Node.js** *(necessário apenas na Opção 2, para compilar o frontend localmente)*
 
 ---
 

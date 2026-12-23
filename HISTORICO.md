@@ -272,3 +272,13 @@ Este documento registra as decisões de engenharia, marcos de entrega e evoluç�
   - `SettingsDrawer.jsx`, `styles.css` e `launcher.py`: nova aba **Sobre** consultando `/api/health`, links seguros (`github.com/filipe-p-ramos`, `ramoslab.tec.br`, `github.com/filipe-p-ramos/GitWatch`) e inclusão de `ramoslab.tec.br` na allowlist `allowed_hosts` de `open_external_url()`.
   - `iniciar.bat`: exibe mensagem destacada após compilar `GitWatch.exe` pela primeira vez (`timeout /t 6`).
 - **Documentação Relacionada:** [doc/27_aba_sobre_e_aviso_launcher_bat.md](doc/27_aba_sobre_e_aviso_launcher_bat.md)
+
+---
+
+### [2026-12-23] - Marco 28: Instalador Gráfico `GitWatch-Setup-v0.2.0.exe`
+- **Status / Objetivo / Motivação:** Substituir o launcher solto anexado na Release `v0.2.0` por um **instalador real** e autônomo (`GitWatch-Setup-v0.2.0.exe`), permitindo instalar o GitWatch a partir de qualquer pasta (ex.: `Downloads`) sem precisar clonar o repositório nem ter Node.js.
+- **Decisões Técnicas / Ações Realizadas:**
+  - `installer/GitWatchSetup.cs`: instalador gráfico em C# WinForms (tema escuro nativo, sem exigir Admin, extração segura anti-*Zip Slip*, preservação de `.env`/`config.json`, criação automática de `.venv` + `pip install`, atalhos na Área de Trabalho e Menu Iniciar).
+  - `installer/build_installer.ps1`: empacota apenas arquivos públicos (incluindo `frontend/dist/` pré-compilado e `GitWatch.exe`) com trava que aborta caso qualquer arquivo sensível apareça no staging — resultado final: **`279.5 KB`** (`50` entradas, `0` proibidas).
+  - Atualizada a Release `v0.2.0` no GitHub (removido `GitWatch.exe` solto e publicado `GitWatch-Setup-v0.2.0.exe`), atualizado `README.md` e reforçado `.gitignore`.
+- **Documentação Relacionada:** [doc/28_instalador_self_extracting_setup.md](doc/28_instalador_self_extracting_setup.md)
