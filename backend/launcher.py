@@ -516,6 +516,8 @@ class GitWatchDesktop:
                     "platform.openai.com",
                     "ollama.com",
                     "github.com",
+                    "www.ramoslab.tec.br",
+                    "ramoslab.tec.br",
                 }
                 try:
                     parsed = urlparse(str(raw_url).strip())

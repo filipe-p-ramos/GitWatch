@@ -4,6 +4,9 @@ import {
   BellRing,
   ExternalLink,
   FolderPlus,
+  Github,
+  Globe,
+  Info,
   KeyRound,
   LogOut,
   RefreshCw,
@@ -90,6 +93,17 @@ export default function SettingsDrawer({
   const [modelsSource, setModelsSource] = useState("suggested");
   const [modelsNotice, setModelsNotice] = useState("");
   const [modelsLoading, setModelsLoading] = useState(false);
+  const [appVersion, setAppVersion] = useState("0.2.0");
+
+  useEffect(() => {
+    if (!open || tab !== "about") return;
+    fetch("/api/health")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.version) setAppVersion(String(data.version));
+      })
+      .catch(() => {});
+  }, [open, tab]);
 
   const loadModels = async (targetProvider, overrideKey = "", overrideOllama = "") => {
     setModelsLoading(true);
@@ -251,6 +265,13 @@ export default function SettingsDrawer({
               onClick={() => setTab("logs")}
             >
               Logs ({logs?.length || 0})
+            </button>
+            <button
+              type="button"
+              className={`chip-btn drawer-tab-btn ${tab === "about" ? "primary" : ""}`}
+              onClick={() => setTab("about")}
+            >
+              <Info size={11} /> Sobre
             </button>
           </div>
           <button type="button" className="icon-btn" onClick={onClose} title="Fechar">
@@ -924,6 +945,84 @@ export default function SettingsDrawer({
                 </div>
               ))
             )}
+          </div>
+        )}
+
+        {tab === "about" && (
+          <div className="drawer-body">
+            <div className="setting-card about-hero-card">
+              <div className="about-hero-top">
+                <div className="about-logo-badge">
+                  <Github size={22} />
+                </div>
+                <div className="about-hero-meta">
+                  <div className="about-app-title">
+                    <strong>GitWatch</strong>
+                    <span className="about-version-pill">v{appVersion}</span>
+                  </div>
+                  <span className="about-app-sub">
+                    Monitor Git multi-repositório portable para Windows
+                  </span>
+                </div>
+              </div>
+              <p className="setting-hint">
+                Acompanhe vários projetos em tempo real, clone direto do GitHub, gere
+                mensagens de commit com IA e receba notificações nativas do Windows em uma
+                janela compacta ou sobre a barra de tarefas.
+              </p>
+            </div>
+
+            <div className="setting-card">
+              <h4>Desenvolvedor</h4>
+              <div className="about-dev-row">
+                <div>
+                  <div className="about-dev-name">Filipe Ramos</div>
+                  <div className="about-dev-handle">@filipe-p-ramos</div>
+                </div>
+              </div>
+              <div className="about-links-grid">
+                <button
+                  type="button"
+                  className="chip-btn about-link-btn"
+                  onClick={() => openProviderPage("https://github.com/filipe-p-ramos")}
+                >
+                  <Github size={13} />
+                  <span>Perfil no GitHub</span>
+                  <ExternalLink size={11} style={{ marginLeft: "auto", opacity: 0.7 }} />
+                </button>
+                <button
+                  type="button"
+                  className="chip-btn about-link-btn"
+                  onClick={() => openProviderPage("https://www.ramoslab.tec.br/")}
+                >
+                  <Globe size={13} />
+                  <span>ramoslab.tec.br</span>
+                  <ExternalLink size={11} style={{ marginLeft: "auto", opacity: 0.7 }} />
+                </button>
+                <button
+                  type="button"
+                  className="chip-btn about-link-btn"
+                  onClick={() => openProviderPage("https://github.com/filipe-p-ramos/GitWatch")}
+                >
+                  <ExternalLink size={13} />
+                  <span>Repositório GitWatch</span>
+                  <ExternalLink size={11} style={{ marginLeft: "auto", opacity: 0.7 }} />
+                </button>
+              </div>
+            </div>
+
+            <div className="setting-card">
+              <h4>Tecnologias</h4>
+              <div className="about-tech-list">
+                {["Python", "FastAPI", "WebSocket", "React", "Vite", "WebView2", "Windows"].map(
+                  (tech) => (
+                    <span key={tech} className="about-tech-chip">
+                      {tech}
+                    </span>
+                  )
+                )}
+              </div>
+            </div>
           </div>
         )}
       </div>

@@ -254,3 +254,21 @@ Este documento registra as decisões de engenharia, marcos de entrega e evoluç�
   - `config.py` e `launcher.py`: largura padrão do painel ajustada de `440px` para **`465px`** (`465×820`, meio-termo equilibrado) para oferecer mais espaço horizontal na barra de resumo e na timeline.
   - Bundle `frontend/dist/` recompilado via `npm run build`.
 - **Documentação Relacionada:** [doc/25_compactacao_summary_bar_e_rotulo_excluir.md](doc/25_compactacao_summary_bar_e_rotulo_excluir.md)
+
+---
+
+### [2026-12-23] - Marco 26: README Público e Capturas de Tela Higienizadas
+- **Status / Objetivo / Motivação:** Preparar a apresentação do repositório no GitHub para visibilidade pública com visual limpo, documentação atualizada e prints reais sem expor projetos privados.
+- **Decisões Técnicas / Ações Realizadas:**
+  - Geradas capturas em `assets/screenshots/painel-principal.png` (com Gaussian Blur duplo aplicado nos 4 repositórios privados e nas 12 linhas privadas da timeline, mantendo apenas `GitWatch` legível) e `assets/screenshots/notificacoes.png`.
+  - Reescrito `README.md` com galeria lado a lado, badges, explicação clara da geração local do `GitWatch.exe` pelo `iniciar.bat`, seção de `.env` (referenciando `.env.example`), segurança e estrutura de pastas.
+- **Documentação Relacionada:** [doc/26_readme_publico_e_screenshots.md](doc/26_readme_publico_e_screenshots.md)
+
+---
+
+### [2026-12-23] - Marco 27: Aba Sobre, Aviso no `iniciar.bat` e Release `v0.2.0`
+- **Status / Objetivo / Motivação:** Exibir versão, créditos e links do desenvolvedor em uma aba **Sobre** dedicada, avisar claramente o usuário quando `iniciar.bat` compilar `GitWatch.exe` e publicar a primeira release oficial `v0.2.0` no GitHub.
+- **Decisões Técnicas / Ações Realizadas:**
+  - `SettingsDrawer.jsx`, `styles.css` e `launcher.py`: nova aba **Sobre** consultando `/api/health`, links seguros (`github.com/filipe-p-ramos`, `ramoslab.tec.br`, `github.com/filipe-p-ramos/GitWatch`) e inclusão de `ramoslab.tec.br` na allowlist `allowed_hosts` de `open_external_url()`.
+  - `iniciar.bat`: exibe mensagem destacada após compilar `GitWatch.exe` pela primeira vez (`timeout /t 6`).
+- **Documentação Relacionada:** [doc/27_aba_sobre_e_aviso_launcher_bat.md](doc/27_aba_sobre_e_aviso_launcher_bat.md)

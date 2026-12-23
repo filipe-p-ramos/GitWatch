@@ -1928,3 +1928,106 @@ select {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* ================================
+   ABA SOBRE / DESENVOLVEDOR
+   ================================ */
+.about-hero-card {
+  gap: 10px;
+}
+
+.about-hero-top {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+
+.about-logo-badge {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  background: rgba(55, 148, 255, 0.14);
+  border: 1px solid rgba(55, 148, 255, 0.35);
+  color: var(--accent-bright);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.about-hero-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.about-app-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 16px;
+  color: var(--text-primary);
+}
+
+.about-version-pill {
+  font-size: 10.2px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 99px;
+  background: var(--green-soft);
+  color: #86efac;
+  border: 1px solid rgba(34, 197, 94, 0.35);
+}
+
+.about-app-sub {
+  font-size: 11.2px;
+  color: var(--text-secondary);
+}
+
+.about-dev-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.about-dev-name {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.about-dev-handle {
+  font-size: 11.2px;
+  color: var(--text-secondary);
+}
+
+.about-links-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.about-link-btn {
+  width: 100%;
+  justify-content: flex-start;
+  padding: 6px 9px;
+  font-size: 11.4px;
+  gap: 7px;
+}
+
+.about-tech-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.about-tech-chip {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 99px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-strong);
+  color: var(--text-secondary);
+}

@@ -1,58 +1,124 @@
+<div align="center">
+
+<img src="assets/gitwatch_toast.png" alt="GitWatch" width="72" />
+
 # GitWatch
 
-Aplicativo desktop **portable para Windows** que monitora vários repositórios Git simultaneamente em tempo real — inspirado no painel *Source Control + Git Graph* do Antigravity IDE, com um **Modo Barra** flutuante estilo *Task Bar Hero*, ícone na bandeja do sistema (perto do relógio) e notificações nativas do Windows.
+**Monitor Git multi-repositório portable para Windows — leve, em tempo real e com tema escuro estilo IDE.**
+
+Acompanhe vários projetos lado a lado, visualize a timeline unificada de commits, clone direto do GitHub, gere mensagens de commit com IA e receba notificações nativas do Windows — tudo em uma janela compacta ou encaixado sobre a barra de tarefas.
+
+![Windows](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4?logo=windows&logoColor=white)
+![Python](https://img.shields.io/badge/Python-3.11+-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/Backend-FastAPI-009688?logo=fastapi&logoColor=white)
+![React](https://img.shields.io/badge/Frontend-React%20%2B%20Vite-61DAFB?logo=react&logoColor=black)
+
+</div>
+
+---
+
+## Capturas de Tela
+
+<p align="center">
+  <img src="assets/screenshots/painel-principal.png" alt="Painel principal e timeline em tempo real do GitWatch" width="380" />
+  &nbsp;&nbsp;
+  <img src="assets/screenshots/notificacoes.png" alt="Aba de configurações de notificações do GitWatch" width="380" />
+</p>
+
+<p align="center"><sub><em>Projetos privados exibidos no painel foram borrados apenas para demonstração.</em></sub></p>
 
 ---
 
 ## Como Iniciar
 
-Dê um duplo clique em **`GitWatch.exe`** *(com o ícone oficial, sem janela preta de console)* ou, na primeira execução após clonar do GitHub, em:
+### Primeira vez (após clonar ou baixar do GitHub)
+
+Por segurança e transparência, **não versionamos binários `.exe` pré-compilados** neste repositório. Dê um duplo clique em:
 
 ```text
 iniciar.bat
 ```
 
-Na primeira execução, o `iniciar.bat` prepara o ambiente, recompila a interface se necessário e gera automaticamente o **`GitWatch.exe`** local (~29 KB, ignorado pelo `.gitignore`) usando o compilador nativo do Windows. Nos próximos usos, basta abrir pelo **`GitWatch.exe`** — se você fizer um `git pull` com alterações no frontend, ele próprio aciona o rebuild automático.
+Na primeira execução, o `iniciar.bat`:
+1. Cria o ambiente virtual Python (`.venv`) e instala as dependências.
+2. Instala e compila a interface React/Vite (`frontend/dist/`).
+3. Gera automaticamente o inicializador local **`GitWatch.exe`** (~29 KB, com o ícone oficial embutido) usando o compilador nativo do Windows (`csc.exe`, já incluso no Windows 10/11).
+
+### Nos próximos usos
+
+Basta dar duplo clique em **`GitWatch.exe`** — ele abre instantaneamente **sem janela preta de console**. Se você atualizar o repositório via `git pull` e houver mudanças no frontend, o próprio `GitWatch.exe` detecta e dispara o rebuild automático via `iniciar.bat`.
+
+### Pré-requisitos
+
+- **Windows 10 ou 11**
+- **Git** instalado no PATH
+- **Python 3.11+**
+- **Node.js** (necessário apenas para compilar o frontend na primeira execução ou após mudanças em `frontend/`)
 
 ---
 
 ## Recursos Principais
 
-- **Painel Multi-Repositório e Importação do GitHub:** Adicione uma pasta raiz (ex.: `C:\Projetos`) para descoberta automática ou clique em **GitHub** na barra de resumo para buscar e clonar repositórios diretamente da sua conta (públicos ou privados) escolhendo onde salvar no computador.
-- **Timeline Unificada em Tempo Real:** Veja pushes e commits de todos os projetos em ordem cronológica, com filtro por repositório e destaque pulsante para commits novos no GitHub ainda não baixados.
-- **Ações Diretas de Git:** `Fetch All`, `Pull All`, `Fetch`, `Pull`, `Push`, `Stage/Unstage`, `Commit` (`Ctrl+Enter`), `Commit & Push`, botão **Generate** (IA) e visualizador de `diff` colorido.
-- **Login Obrigatório e Tokens Locais no `.env`:** O aplicativo sempre inicia deslogado solicitando login na tela de entrada (sem fallback silencioso para o Git Credential Manager). Tanto o token do GitHub (`GITWATCH_GITHUB_TOKEN`) quanto as chaves de IA podem ser salvos localmente no arquivo `.env`, que é bloqueado pelo `.gitignore` e nunca vai para o GitHub.
-- **Commit por IA com Chave Local em `.env`:** Na aba **IA**, configure **Google Gemini**, **Groq**, **OpenAI** ou **Ollama** local. Sua chave de IA é salva automaticamente no arquivo local `.env` (ignorado pelo `.gitignore`, nunca enviado ao GitHub).
-- **Suporte Multi-Monitor:** Arraste livremente o painel ou a barra entre quaisquer monitores conectados (inclusive com resoluções e DPIs diferentes); o GitWatch lembra o monitor escolhido e encaixa na barra de tarefas correspondente.
-- **Commit por IA (Chave Própria):** Na aba **IA**, configure **Google Gemini** (plano grátis), **Groq** (plano grátis), **OpenAI** ou **Ollama** (100% local/offline). Arquivos sensíveis (`.env`, `*.key`, `*.pem`, `credentials*`) são omitidos automaticamente antes do envio.
-- **Ícone Próprio na Barra de Tarefas:** Identidade própria (`GitWatch.Desktop.App.1`) e ícone `assets/gitwatch.ico` multi-resolução (não exibe o ícone padrão do Python).
-- **Modo Barra (Taskbar Overlay):** Clique no ícone de barra inferior no topo da janela para transformar o GitWatch em uma faixa fina sempre no topo, posicionada logo acima ou por cima da barra de tarefas do Windows. Arraste pela alça à esquerda para posicionar onde preferir.
-- **Bandeja do Sistema (System Tray) e Fechamento Real:** O botão **`×`** encerra o aplicativo completamente. Para manter o monitoramento silencioso perto do relógio (com selo vermelho indicando novidades no GitHub), clique no ícone de **relógio com seta** na barra superior.
-- **Notificações Nativas do Windows (Toast) Configuráveis:** Na aba **Notificações** dentro de Configurações, ative/desative alertas do Windows e avisos internos, escolha quais eventos disparam (novos commits remotos, alterações locais com cooldown anti-spam, erros e confirmações de Pull/Push), som, duração (curta/longa), agrupamento, limite por ciclo, exibição do ícone, teste instantâneo e atalho direto para as configurações do Windows.
+- **Painel Multi-Repositório:** Adicione uma pasta raiz e o GitWatch descobre todos os projetos Git automaticamente — ou gerencie e **remova/restaure repositórios individuais** com 1 clique pelo botão **Excluir** (sem apagar nenhum arquivo do computador).
+- **Importação Direta do GitHub:** Clique em **GitHub** na barra de resumo para buscar repositórios públicos e privados da sua conta (ou colar uma URL HTTPS), escolher onde salvar no computador e começar a monitorar imediatamente.
+- **Timeline Unificada em Tempo Real:** Acompanhe commits e atualizações remotas de todos os projetos em ordem cronológica, com filtro por repositório e alerta visual pulsante para novidades.
+- **Ações Rápidas de Git:** Indicadores compactos clicáveis (`↓` *Pull All*, `●` alterados, `↑` *Push All*, `✓` remoto em dia), `Fetch`, `Pull`, `Push`, `Stage/Unstage`, `Commit` (`Ctrl+Enter`), `Commit & Push` e visualizador de `diff` colorido.
+- **Commit por IA (Chave Própria):** Suporte a **Google Gemini**, **Groq**, **OpenAI** ou **Ollama** (100% local/offline) com listagem dinâmica de modelos. Arquivos sensíveis (`.env`, `*.key`, `*.pem`, etc.) são omitidos automaticamente antes do envio.
+- **Modo Barra (Taskbar Overlay):** Clique em **Barra** no topo para recolher o GitWatch em uma faixa fina sempre visível sobre a barra de tarefas do Windows, com suporte a **múltiplos monitores**, arraste livre, redimensionamento e trava de posição.
+- **Bandeja do Sistema e Fechamento Real:** O botão **`×`** encerra o aplicativo completamente. Para continuar monitorando perto do relógio, clique no ícone de **relógio com seta** na barra superior.
+- **Notificações Nativas Configuráveis:** Aba dedicada com controle de avisos do Windows e internos, seleção de eventos (commits remotos, alterações locais com cooldown anti-spam, erros e confirmações de Pull/Push), som, duração, agrupamento, limite por ciclo, botão de teste e atalho direto para as configurações do Windows.
 
 ---
 
-## Estrutura de Pastas
+## Configuração Local (`.env`)
 
-- `/backend` — Núcleo FastAPI, WebSocket, motor Git assíncrono e integração nativa Windows.
-- `/frontend` — Interface React + Vite (build em `frontend/dist`).
-- `/data` — Preferências locais (`config.json`) e cache isolado do WebView2.
-- `/logs` — Logs de auditoria diários (`gitwatch_AAAA-MM-DD.log`).
-- `/doc` — Memoriais técnicos sequenciais de arquitetura.
-- `HISTORICO.md` — Diário de marcos e evolução do projeto.
-- `iniciar.bat` — Inicializador portable com um clique.
+Todas as credenciais são **estritamente locais** e protegidas pelo `.gitignore` — **nunca** são enviadas ao GitHub. Você pode configurá-las direto pela interface do GitWatch ou consultar o modelo [`.env.example`](.env.example):
+
+```env
+GITWATCH_GITHUB_TOKEN=
+GITWATCH_AI_KEY_GEMINI=
+GITWATCH_AI_KEY_GROQ=
+GITWATCH_AI_KEY_OPENAI=
+```
+
+O aplicativo sempre inicia na tela de login solicitando confirmação explícita (sem reaproveitar silenciosamente credenciais do Git Credential Manager).
 
 ---
 
 ## Segurança
 
 - Comunicação local restrita a `127.0.0.1` em porta dinâmica protegida por token efêmero de sessão.
-- Execução parametrizada do `git` (sem `shell=True`) para prevenir *Command Injection*.
-- Validação de caminhos por `repo_id` interno e `relative_to` para prevenir *Path Traversal*.
-- Cabeçalhos HTTP defensivos (CSP, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`).
+- Execução parametrizada do `git` (sem `shell=True`) e uso de `--` contra *Command Injection* e *Argument Injection*.
+- Validação estrita de URLs HTTPS do GitHub (`validate_github_clone_url`) e checagens `relative_to` contra *Path Traversal*.
+- Token GitHub injetado apenas em memória via `GIT_CONFIG_*` (não é gravado em URLs nem em `.git/config`).
+- Validação de entrada com **Pydantic** e cabeçalhos HTTP defensivos (`CSP`, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`).
+
+---
+
+## Estrutura de Pastas
+
+```text
+GitWatch/
+├── backend/        # Núcleo FastAPI, WebSocket, motor Git assíncrono e integração Windows
+├── frontend/       # Interface React + Vite (build gerado em frontend/dist/)
+├── assets/         # Ícones oficiais e capturas de tela da documentação
+├── doc/            # Memoriais técnicos sequenciais de arquitetura (01..26)
+├── data/           # Preferências locais (ignorado pelo Git)
+├── logs/           # Auditoria diária local (ignorado pelo Git)
+├── .env.example    # Modelo vazio das variáveis locais
+├── HISTORICO.md    # Diário de evolução técnica por marco
+├── iniciar.bat     # Setup, rebuild automático e geração local do GitWatch.exe
+└── requirements.txt
+```
 
 ---
 
 ## Encerrar Completamente
 
-Clique no **`×`** no canto superior direito da janela, use **Sair** no menu do ícone do GitWatch na bandeja do Windows (perto do relógio) ou o botão **Encerrar GitWatch completamente** dentro de **Configurações**.
+Clique no **`×`** no canto superior direito da janela, use **Sair** no menu do ícone do GitWatch na bandeja do Windows ou clique em **Encerrar GitWatch completamente** dentro de **Configurações → Geral**.
+
+---
+
+## Histórico e Documentação
+
+Todas as decisões de engenharia estão registradas em ordem cronológica em [`HISTORICO.md`](HISTORICO.md) e na pasta [`doc/`](doc/).
