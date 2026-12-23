@@ -1,5 +1,5 @@
 import React from "react";
-import { ArrowDownCircle, ArrowUpCircle, Cloud } from "lucide-react";
+import { ArrowDownCircle, ArrowUpCircle, Cloud, GitPullRequest } from "lucide-react";
 import { formatRelativeTime } from "../lib/api.js";
 
 export default function TimelineGraph({
@@ -7,6 +7,8 @@ export default function TimelineGraph({
   repos,
   selectedRepoId,
   onSelectRepo,
+  onOpenPrMenu,
+  onOpenPrDrawer,
 }) {
   const filtered =
     selectedRepoId === "all"
@@ -43,22 +45,37 @@ export default function TimelineGraph({
             const isHead = commit.refs && commit.refs.some((r) => r.includes("HEAD"));
             const isIncoming = commit.state === "incoming";
             const isOutgoing = commit.state === "outgoing";
+            const pr = commit.pr || null;
             const branchRef =
               commit.refs?.find((r) => r.startsWith("HEAD -> "))?.replace("HEAD -> ", "") ||
               commit.refs?.find((r) => r.includes("origin/")) ||
               null;
 
+            const handleRowContextMenu = (e) => {
+              if (!pr || !onOpenPrMenu) return;
+              e.preventDefault();
+              e.stopPropagation();
+              onOpenPrMenu(e, commit.repo_id, commit.repo_name, pr);
+            };
+
             return (
               <div
                 key={`${commit.repo_id}-${commit.hash}-${idx}`}
-                className={`commit-graph-row ${isIncoming ? "incoming" : ""}`}
-                title={`${commit.repo_name} · ${commit.short_hash}\n${commit.author}\n${commit.subject}`}
+                className={`commit-graph-row ${isIncoming ? "incoming" : ""} ${pr ? "has-pr" : ""}`}
+                onContextMenu={handleRowContextMenu}
+                title={
+                  pr
+                    ? `${commit.repo_name} · PR #${pr.number} (@${pr.user_login})\n${pr.head_ref} → ${pr.base_ref}\n${commit.subject}\nClique no badge PR ou botão direito para Merge/ações`
+                    : `${commit.repo_name} · ${commit.short_hash}\n${commit.author}\n${commit.subject}`
+                }
               >
                 <div className="graph-rail">
                   <span
-                    className={`graph-node ${isIncoming ? "incoming" : ""}`}
+                    className={`graph-node ${isIncoming ? "incoming" : ""} ${pr ? "pr" : ""}`}
                     style={{
-                      background: isIncoming
+                      background: pr
+                        ? "#22c55e"
+                        : isIncoming
                         ? "#38bdf8"
                         : isOutgoing
                         ? "#c084fc"
@@ -76,10 +93,25 @@ export default function TimelineGraph({
                       {commit.repo_name}
                     </span>
                   )}
-                  <span className={`commit-subject ${isHead || isIncoming ? "head" : ""}`}>
+                  <span className={`commit-subject ${isHead || isIncoming || pr ? "head" : ""}`}>
                     {commit.subject}
                   </span>
-                  {branchRef && (
+                  {pr && (
+                    <button
+                      type="button"
+                      className="commit-pr-pill"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onOpenPrDrawer?.(commit.repo_id, commit.repo_name, pr);
+                      }}
+                      onContextMenu={handleRowContextMenu}
+                      title={`PR #${pr.number} aberto por @${pr.user_login} — clique para detalhes · botão direito para Merge`}
+                    >
+                      <GitPullRequest size={10} />
+                      #{pr.number}
+                    </button>
+                  )}
+                  {branchRef && !pr && (
                     <span className="commit-ref-pill">{branchRef.replace("origin/", "")}</span>
                   )}
                   <span className="commit-state-icon">

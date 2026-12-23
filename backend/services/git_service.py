@@ -569,6 +569,34 @@ def validate_github_clone_url(raw_url: str) -> tuple[str, str, str]:
     return normalized_url, owner, repo
 
 
+def parse_github_slug(raw_url: str | None) -> tuple[str, str] | None:
+    """
+    Extrai (owner, repo) de uma URL remota GitHub (HTTPS ou SSH).
+    Retorna None caso não seja um repositório GitHub válido.
+    """
+    cleaned = (raw_url or "").strip()
+    if not cleaned:
+        return None
+    if cleaned.startswith("git@github.com:"):
+        tail = cleaned[len("git@github.com:") :].strip("/")
+        parts = [p for p in tail.split("/") if p]
+        if len(parts) != 2:
+            return None
+        owner, repo = parts[0], parts[1]
+        if repo.endswith(".git"):
+            repo = repo[:-4]
+        if not owner or not repo or owner in {".", ".."} or repo in {".", ".."}:
+            return None
+        if not _GH_SEGMENT_RE.match(owner) or not _GH_SEGMENT_RE.match(repo):
+            return None
+        return owner, repo
+    try:
+        _, owner, repo = validate_github_clone_url(cleaned)
+        return owner, repo
+    except GitError:
+        return None
+
+
 async def clone_github_repo(
     raw_url: str,
     destination_dir: Path,

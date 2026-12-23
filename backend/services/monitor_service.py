@@ -10,14 +10,20 @@ from watchfiles import awatch
 from backend.core.audit import get_recent_logs, log_event
 from backend.core.config import load_config, normalize_folder_path, save_config
 from backend.services.account_service import (
+    AccountError,
+    close_repo_pull_request_sync,
     get_account_public_status,
+    get_repo_pull_request_sync,
     is_authenticated,
     list_github_repos_sync,
+    list_repo_pull_requests_sync,
     login_with_saved_token,
     login_with_token,
     logout_github,
+    merge_repo_pull_request_sync,
     remove_saved_github_token,
     reset_session_account,
+    update_repo_pull_request_branch_sync,
     warm_saved_profile_sync,
 )
 from backend.services.ai_service import (
@@ -40,6 +46,7 @@ from backend.services.git_service import (
     get_repo_commits,
     get_repo_status,
     make_repo_id,
+    parse_github_slug,
     pull_repo,
     push_repo,
     stage_files,
@@ -75,8 +82,10 @@ class MonitorService:
         self.config: dict[str, Any] = load_config()
         self._repo_registry: dict[str, tuple[Path, str]] = {}  # repo_id -> (path, root_folder)
         self._repo_states: dict[str, dict[str, Any]] = {}
+        self._repo_prs: dict[str, list[dict[str, Any]]] = {}
         self._timeline: list[dict[str, Any]] = []
         self._notified_hashes: set[str] = set()
+        self._notified_prs: set[str] = set()
         self._initialized_notifications = False
         self._local_notify_last: dict[str, float] = {}
         self._error_notify_last: dict[str, float] = {}
@@ -163,6 +172,7 @@ class MonitorService:
                     "behind_commits": 0,
                     "dirty_repos": 0,
                     "ahead_repos": 0,
+                    "open_prs_count": 0,
                     "is_fetching": False,
                     "last_fetch_at": None,
                 },
@@ -174,6 +184,7 @@ class MonitorService:
             key=lambda r: (
                 0 if r.get("behind", 0) > 0 else 1,
                 0 if r.get("dirty_count", 0) > 0 else 1,
+                0 if r.get("open_prs_count", 0) > 0 else 1,
                 r.get("name", "").lower(),
             ),
         )
@@ -182,6 +193,7 @@ class MonitorService:
         dirty_repos = sum(1 for r in repos if r.get("dirty_count", 0) > 0)
         ahead_repos = sum(1 for r in repos if r.get("ahead", 0) > 0)
         ahead_commits = sum(int(r.get("ahead", 0)) for r in repos)
+        open_prs_count = sum(int(r.get("open_prs_count", 0)) for r in repos)
 
         return {
             "authenticated": True,
@@ -197,6 +209,7 @@ class MonitorService:
                 "dirty_repos": dirty_repos,
                 "ahead_repos": ahead_repos,
                 "ahead_commits": ahead_commits,
+                "open_prs_count": open_prs_count,
                 "is_fetching": self._is_fetching,
                 "last_fetch_at": self._last_fetch_at,
             },
@@ -303,6 +316,104 @@ class MonitorService:
         stale_ids = [rid for rid in self._repo_states if rid not in new_registry]
         for rid in stale_ids:
             self._repo_states.pop(rid, None)
+            self._repo_prs.pop(rid, None)
+
+    def _get_repo_github_slug(self, repo_id: str) -> tuple[str, str] | None:
+        st = self._repo_states.get(repo_id) or {}
+        return parse_github_slug(st.get("remote_url"))
+
+    def _attach_prs_to_state(self, repo_id: str) -> None:
+        st = self._repo_states.get(repo_id)
+        if not st:
+            return
+        prs = list(self._repo_prs.get(repo_id) or [])
+        st["open_prs"] = prs
+        st["open_prs_count"] = len(prs)
+
+    async def _refresh_repo_prs(self, repo_id: str, notify: bool = False) -> list[dict[str, Any]]:
+        if not is_authenticated():
+            self._repo_prs.pop(repo_id, None)
+            self._attach_prs_to_state(repo_id)
+            return []
+        slug = self._get_repo_github_slug(repo_id)
+        if not slug:
+            self._repo_prs[repo_id] = []
+            self._attach_prs_to_state(repo_id)
+            return []
+        owner, repo = slug
+        try:
+            prs = await asyncio.to_thread(list_repo_pull_requests_sync, owner, repo, "open", 30)
+        except AccountError as exc:
+            rname = self._repo_states.get(repo_id, {}).get("name", repo)
+            self._emit_log("WARN", "PR_FETCH", str(exc), rname)
+            return list(self._repo_prs.get(repo_id) or [])
+
+        self._repo_prs[repo_id] = prs
+        self._attach_prs_to_state(repo_id)
+
+        # Idempotência para alertas de novos PRs abertos
+        fresh_prs: list[dict[str, Any]] = []
+        for pr in prs:
+            key = f"{repo_id}:pr:{pr.get('number')}"
+            if key not in self._notified_prs:
+                self._notified_prs.add(key)
+                fresh_prs.append(pr)
+
+        if (
+            fresh_prs
+            and notify
+            and self._initialized_notifications
+            and bool(self.config.get("notifications_enabled", True))
+            and bool(self.config.get("notify_on_remote_commits", True))
+        ):
+            rname = self._repo_states.get(repo_id, {}).get("name", repo)
+            top = fresh_prs[0]
+            if len(fresh_prs) == 1:
+                body = f"#{top['number']} · {top['user_login']}: {top['title']}"
+            else:
+                body = f"{len(fresh_prs)} novos PRs abertos — #{top['number']}: {top['title']}"
+            self._dispatch_toast(f"Novo Pull Request em {rname}", body, repo_id, category="remote")
+
+        return prs
+
+    def _annotate_timeline_with_prs(self) -> None:
+        for commit in self._timeline:
+            rid = commit.get("repo_id")
+            prs = self._repo_prs.get(rid) or []
+            if not prs:
+                commit.pop("pr", None)
+                continue
+            commit_hash = commit.get("hash") or ""
+            refs = commit.get("refs") or []
+            normalized_refs: set[str] = set()
+            for r in refs:
+                cleaned = r.strip()
+                if cleaned.startswith("HEAD -> "):
+                    cleaned = cleaned[len("HEAD -> ") :].strip()
+                if cleaned.startswith("origin/"):
+                    cleaned = cleaned[len("origin/") :].strip()
+                if cleaned:
+                    normalized_refs.add(cleaned)
+
+            matched_pr = None
+            for pr in prs:
+                head_sha = pr.get("head_sha") or ""
+                head_ref = pr.get("head_ref") or ""
+                if (head_sha and head_sha == commit_hash) or (head_ref and head_ref in normalized_refs):
+                    matched_pr = {
+                        "number": pr["number"],
+                        "title": pr["title"],
+                        "user_login": pr["user_login"],
+                        "head_ref": pr["head_ref"],
+                        "base_ref": pr["base_ref"],
+                        "draft": pr.get("draft", False),
+                        "html_url": pr.get("html_url", ""),
+                    }
+                    break
+            if matched_pr:
+                commit["pr"] = matched_pr
+            else:
+                commit.pop("pr", None)
 
     async def _refresh_single_repo(self, repo_id: str) -> None:
         repo_path, root_folder = self._repo_registry[repo_id]
@@ -331,6 +442,7 @@ class MonitorService:
                 "last_commit": None,
                 "error": str(exc),
             }
+        self._attach_prs_to_state(repo_id)
 
     async def _rebuild_timeline(self) -> None:
         if not self._repo_registry:
@@ -347,6 +459,7 @@ class MonitorService:
                 merged.extend(res)
         merged.sort(key=lambda item: item.get("date", ""), reverse=True)
         self._timeline = merged[:150]
+        self._annotate_timeline_with_prs()
 
     async def rescan_and_refresh(self, fetch_remote: bool = False) -> None:
         async with self._scan_lock:
@@ -390,6 +503,7 @@ class MonitorService:
                     rid,
                 )
             await self._refresh_single_repo(rid)
+            await self._refresh_repo_prs(rid, notify=notify)
             # Atualiza linha de base local após fetch para não disparar falso alerta depois
             self._prev_dirty_counts[rid] = int(self._repo_states.get(rid, {}).get("dirty_count", 0))
 
@@ -519,6 +633,7 @@ class MonitorService:
             self._dispatch_toast(f"Falha no Fetch ({rpath.name})", str(exc), repo_id, category="error")
             raise
         await self._refresh_single_repo(repo_id)
+        await self._refresh_repo_prs(repo_id, notify=False)
         await self._rebuild_timeline()
         await self.broadcast_state()
         self._emit_log("INFO", "FETCH", msg, rpath.name)
@@ -593,6 +708,129 @@ class MonitorService:
         rpath, _ = self.resolve_repo(repo_id)
         return await get_repo_commits(repo_id, rpath.name, rpath, limit=limit, include_remote=True)
 
+    # --- Pull Requests (GitHub API) ---
+    def _require_repo_github_slug(self, repo_id: str) -> tuple[Path, str, str]:
+        rpath, _ = self.resolve_repo(repo_id)
+        slug = self._get_repo_github_slug(repo_id)
+        if not slug:
+            raise GitError("Este repositório não está vinculado ao GitHub.")
+        return rpath, slug[0], slug[1]
+
+    async def action_list_repo_prs(self, repo_id: str, refresh: bool = False) -> list[dict[str, Any]]:
+        self._require_repo_github_slug(repo_id)
+        if refresh or repo_id not in self._repo_prs:
+            prs = await self._refresh_repo_prs(repo_id, notify=False)
+            self._annotate_timeline_with_prs()
+            await self.broadcast_state()
+            return prs
+        return list(self._repo_prs.get(repo_id) or [])
+
+    async def action_get_pr_detail(self, repo_id: str, pr_number: int) -> dict[str, Any]:
+        _, owner, repo = self._require_repo_github_slug(repo_id)
+        detail = await asyncio.to_thread(get_repo_pull_request_sync, owner, repo, pr_number)
+        return detail
+
+    async def action_merge_pr(
+        self,
+        repo_id: str,
+        pr_number: int,
+        merge_method: str = "merge",
+        commit_title: str | None = None,
+        sync_local: bool = True,
+    ) -> dict[str, Any]:
+        rpath, owner, repo = self._require_repo_github_slug(repo_id)
+        pr_info = await asyncio.to_thread(get_repo_pull_request_sync, owner, repo, pr_number)
+        base_ref = str(pr_info.get("base_ref") or "main")
+        pr_title = str(pr_info.get("title") or f"PR #{pr_number}")
+
+        merge_res = await asyncio.to_thread(
+            merge_repo_pull_request_sync,
+            owner,
+            repo,
+            pr_number,
+            merge_method,
+            commit_title,
+        )
+        self._emit_log(
+            "INFO",
+            "PR_MERGE",
+            f"PR #{pr_number} ({merge_method}) mesclado em {base_ref}: {pr_title[:80]}",
+            rpath.name,
+        )
+
+        # Fetch para trazer o commit de merge ao remoto local
+        fetch_ok = False
+        try:
+            await fetch_repo(repo_id, rpath)
+            fetch_ok = True
+        except GitError as exc:
+            self._emit_log("WARN", "PR_FETCH_AFTER_MERGE", str(exc), rpath.name)
+
+        await self._refresh_single_repo(repo_id)
+        pulled_local = False
+        sync_note = f"PR #{pr_number} mesclado em {base_ref} no GitHub."
+
+        if sync_local and fetch_ok:
+            st = self._repo_states.get(repo_id) or {}
+            local_branch = str(st.get("branch") or "")
+            dirty_count = int(st.get("dirty_count") or 0)
+            if local_branch == base_ref and dirty_count == 0:
+                try:
+                    await pull_repo(repo_id, rpath)
+                    pulled_local = True
+                    sync_note = f"PR #{pr_number} mesclado e '{base_ref}' local sincronizada!"
+                    self._emit_log("INFO", "PR_SYNC_LOCAL", f"Branch '{base_ref}' atualizada (pull) após merge do PR #{pr_number}.", rpath.name)
+                except GitError as exc:
+                    sync_note = f"PR #{pr_number} mesclado, mas pull falhou: {exc}"
+                    self._emit_log("WARN", "PR_SYNC_LOCAL", str(exc), rpath.name)
+            elif local_branch != base_ref:
+                sync_note = f"PR #{pr_number} mesclado! (Local está em '{local_branch}', não em '{base_ref}' — fetch realizado.)"
+            else:
+                sync_note = f"PR #{pr_number} mesclado! (Há {dirty_count} arquivo(s) local(is) pendente(s) — faça commit/pull quando quiser.)"
+
+        await self._refresh_repo_prs(repo_id, notify=False)
+        await self._refresh_single_repo(repo_id)
+        await self._rebuild_timeline()
+        await self.broadcast_state()
+        self._dispatch_toast(f"PR #{pr_number} mesclado ({rpath.name})", sync_note, repo_id, category="sync")
+        return {
+            "merged": bool(merge_res.get("merged", True)),
+            "sha": merge_res.get("sha", ""),
+            "pulled_local": pulled_local,
+            "base_ref": base_ref,
+            "message": sync_note,
+            "state": self.get_snapshot(),
+        }
+
+    async def action_update_pr_branch(self, repo_id: str, pr_number: int) -> dict[str, Any]:
+        rpath, owner, repo = self._require_repo_github_slug(repo_id)
+        res = await asyncio.to_thread(update_repo_pull_request_branch_sync, owner, repo, pr_number)
+        self._emit_log("INFO", "PR_UPDATE_BRANCH", f"Branch do PR #{pr_number} atualizada com a base.", rpath.name)
+        try:
+            await fetch_repo(repo_id, rpath)
+        except GitError:
+            pass
+        await self._refresh_repo_prs(repo_id, notify=False)
+        await self._rebuild_timeline()
+        await self.broadcast_state()
+        return {
+            "message": res.get("message") or f"Branch do PR #{pr_number} atualizada com sucesso.",
+            "state": self.get_snapshot(),
+        }
+
+    async def action_close_pr(self, repo_id: str, pr_number: int) -> dict[str, Any]:
+        rpath, owner, repo = self._require_repo_github_slug(repo_id)
+        closed = await asyncio.to_thread(close_repo_pull_request_sync, owner, repo, pr_number)
+        self._emit_log("INFO", "PR_CLOSE", f"PR #{pr_number} fechado sem merge.", rpath.name)
+        await self._refresh_repo_prs(repo_id, notify=False)
+        await self._rebuild_timeline()
+        await self.broadcast_state()
+        return {
+            "pr": closed,
+            "message": f"PR #{pr_number} fechado no GitHub.",
+            "state": self.get_snapshot(),
+        }
+
     # --- Conta GitHub e Commit por IA ---
     async def action_login_github(
         self,
@@ -622,8 +860,10 @@ class MonitorService:
         result = logout_github(clear_gcm=clear_gcm, remove_saved_token=remove_saved_token)
         self._repo_registry.clear()
         self._repo_states.clear()
+        self._repo_prs.clear()
         self._timeline.clear()
         self._notified_hashes.clear()
+        self._notified_prs.clear()
         self._initialized_notifications = False
         self._local_notify_last.clear()
         self._error_notify_last.clear()

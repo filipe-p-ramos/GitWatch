@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, Check, FolderPlus, Github, RefreshCw, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, FolderPlus, Github, GitPullRequest, RefreshCw, Trash2 } from "lucide-react";
 import { apiRequest, buildWsUrl, getDesktopBridge } from "./lib/api.js";
 import TitleBar from "./components/TitleBar.jsx";
 import RepoCard from "./components/RepoCard.jsx";
@@ -10,6 +10,8 @@ import LoginScreen from "./components/LoginScreen.jsx";
 import SettingsDrawer from "./components/SettingsDrawer.jsx";
 import CloneGithubDrawer from "./components/CloneGithubDrawer.jsx";
 import ManageReposDrawer from "./components/ManageReposDrawer.jsx";
+import PullRequestDrawer from "./components/PullRequestDrawer.jsx";
+import PullRequestMenu from "./components/PullRequestMenu.jsx";
 
 export default function App() {
   const [snapshot, setSnapshot] = useState({
@@ -36,7 +38,7 @@ export default function App() {
     timeline: [],
     account: { mode: "logged_out", connected: false },
     ai: { provider: "gemini", model: "gemini-3.5-flash-lite", language: "pt-BR", key_configured: false },
-    summary: { total_repos: 0, behind_repos: 0, behind_commits: 0, dirty_repos: 0, ahead_repos: 0, is_fetching: false, last_fetch_at: null },
+    summary: { total_repos: 0, behind_repos: 0, behind_commits: 0, dirty_repos: 0, ahead_repos: 0, open_prs_count: 0, is_fetching: false, last_fetch_at: null },
     logs: [],
   });
   const [connected, setConnected] = useState(false);
@@ -52,6 +54,9 @@ export default function App() {
   const [settingsTab, setSettingsTab] = useState("general");
   const [cloneOpen, setCloneOpen] = useState(false);
   const [manageOpen, setManageOpen] = useState(false);
+  const [prMenu, setPrMenu] = useState(null);
+  const [prDrawer, setPrDrawer] = useState(null);
+  const [prBusy, setPrBusy] = useState(false);
 
   const toastTimer = useRef(null);
   const wsRef = useRef(null);
@@ -353,6 +358,8 @@ export default function App() {
       setCloneOpen(false);
       setManageOpen(false);
       setDiffState(null);
+      setPrMenu(null);
+      setPrDrawer(null);
       setExpandedRepos({});
       setFocusedRepoId(null);
       setTimelineFilter("all");
@@ -433,6 +440,105 @@ export default function App() {
   const handleQuit = () => getDesktopBridge()?.quit_app();
   const handleOpenFolder = (repoId) => getDesktopBridge()?.open_repo_folder(repoId);
   const handleOpenRemote = (repoId) => getDesktopBridge()?.open_repo_remote(repoId);
+
+  const handleOpenExternalUrl = (url) => {
+    if (!url) return;
+    const bridge = getDesktopBridge();
+    if (bridge?.open_external_url) {
+      bridge.open_external_url(url);
+    } else {
+      window.open(url, "_blank", "noopener,noreferrer");
+    }
+  };
+
+  const handleOpenPrDrawer = (repoId, repoName, pr) => {
+    setPrMenu(null);
+    setSettingsOpen(false);
+    setCloneOpen(false);
+    setManageOpen(false);
+    setDiffState(null);
+    setPrDrawer({ repoId, repoName, pr });
+  };
+
+  const handleOpenPrMenu = (event, repoId, repoName, pr) => {
+    if (!pr) return;
+    setPrMenu({ x: event.clientX, y: event.clientY, repoId, repoName, pr });
+  };
+
+  const handleMergePr = async (repoId, prNumber, mergeMethod = "merge", commitTitle = null, syncLocal = true) => {
+    if (prBusy) return false;
+    setPrBusy(true);
+    setRepoBusy(repoId, "pr");
+    try {
+      const res = await apiRequest(`/api/repos/${repoId}/prs/${prNumber}/merge`, {
+        method: "POST",
+        body: JSON.stringify({
+          merge_method: mergeMethod,
+          commit_title: commitTitle || null,
+          sync_local: syncLocal,
+        }),
+      });
+      if (res?.state) setSnapshot(res.state);
+      showToast(res?.message || `PR #${prNumber} mesclado com sucesso!`, "success");
+      return true;
+    } catch (err) {
+      showToast(err.message, "error");
+      return false;
+    } finally {
+      setPrBusy(false);
+      setRepoBusy(repoId, null);
+    }
+  };
+
+  const handleUpdatePrBranch = async (repoId, prNumber) => {
+    if (prBusy) return false;
+    setPrBusy(true);
+    setRepoBusy(repoId, "pr");
+    try {
+      const res = await apiRequest(`/api/repos/${repoId}/prs/${prNumber}/update-branch`, {
+        method: "POST",
+      });
+      if (res?.state) setSnapshot(res.state);
+      showToast(res?.message || `Branch do PR #${prNumber} atualizada!`, "success");
+      return true;
+    } catch (err) {
+      showToast(err.message, "error");
+      return false;
+    } finally {
+      setPrBusy(false);
+      setRepoBusy(repoId, null);
+    }
+  };
+
+  const handleClosePr = async (repoId, prNumber) => {
+    if (prBusy) return false;
+    setPrBusy(true);
+    setRepoBusy(repoId, "pr");
+    try {
+      const res = await apiRequest(`/api/repos/${repoId}/prs/${prNumber}/close`, {
+        method: "POST",
+      });
+      if (res?.state) setSnapshot(res.state);
+      showToast(res?.message || `PR #${prNumber} fechado.`, "info");
+      return true;
+    } catch (err) {
+      showToast(err.message, "error");
+      return false;
+    } finally {
+      setPrBusy(false);
+      setRepoBusy(repoId, null);
+    }
+  };
+
+  const handleFocusFirstPr = () => {
+    const repoWithPr = repos.find((r) => (r.open_prs || []).length > 0);
+    if (!repoWithPr) return;
+    setFocusedRepoId(repoWithPr.id);
+    setExpandedRepos((prev) => ({ ...prev, [repoWithPr.id]: true }));
+    if (summary.open_prs_count === 1 && repoWithPr.open_prs.length === 1) {
+      handleOpenPrDrawer(repoWithPr.id, repoWithPr.name, repoWithPr.open_prs[0]);
+    }
+  };
 
   const { authenticated, config, repos, timeline, account, ai, summary, logs } = snapshot;
   const isAuthed = Boolean(authenticated && account?.connected);
@@ -550,6 +656,18 @@ export default function App() {
               {summary.ahead_repos}
             </button>
           )}
+          {summary.open_prs_count > 0 && (
+            <button
+              type="button"
+              className="stat-pill compact pr"
+              onClick={handleFocusFirstPr}
+              title={`${summary.open_prs_count} Pull Request(s) aberto(s) — clique para ver / dar Merge`}
+              aria-label={`${summary.open_prs_count} Pull Request(s) aberto(s)`}
+            >
+              <GitPullRequest size={11} />
+              {summary.open_prs_count}
+            </button>
+          )}
         </div>
 
         <div className="summary-btns">
@@ -644,6 +762,8 @@ export default function App() {
                   onToggleStage={handleToggleStage}
                   onOpenFolder={handleOpenFolder}
                   onOpenRemote={handleOpenRemote}
+                  onOpenPrDrawer={handleOpenPrDrawer}
+                  onOpenPrMenu={handleOpenPrMenu}
                 />
               ))
             )}
@@ -655,6 +775,8 @@ export default function App() {
           repos={repos}
           selectedRepoId={timelineFilter}
           onSelectRepo={setTimelineFilter}
+          onOpenPrMenu={handleOpenPrMenu}
+          onOpenPrDrawer={handleOpenPrDrawer}
         />
       </main>
 
@@ -674,6 +796,25 @@ export default function App() {
       </footer>
 
       <DiffDrawer diffState={diffState} onClose={() => setDiffState(null)} />
+      <PullRequestDrawer
+        drawerState={prDrawer}
+        busy={prBusy}
+        onClose={() => setPrDrawer(null)}
+        onMerge={handleMergePr}
+        onUpdateBranch={handleUpdatePrBranch}
+        onOpenExternal={handleOpenExternalUrl}
+        onClosePr={handleClosePr}
+      />
+      <PullRequestMenu
+        menu={prMenu}
+        busy={prBusy}
+        onClose={() => setPrMenu(null)}
+        onViewDetails={handleOpenPrDrawer}
+        onMerge={handleMergePr}
+        onUpdateBranch={handleUpdatePrBranch}
+        onOpenExternal={handleOpenExternalUrl}
+        onClosePr={handleClosePr}
+      />
       <ManageReposDrawer
         open={manageOpen}
         repos={repos}

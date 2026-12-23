@@ -7,6 +7,7 @@ import {
   ChevronRight,
   ExternalLink,
   FolderOpen,
+  GitPullRequest,
   RefreshCw,
   Sparkles,
   Upload,
@@ -38,10 +39,13 @@ export default function RepoCard({
   onToggleStage,
   onOpenFolder,
   onOpenRemote,
+  onOpenPrDrawer,
+  onOpenPrMenu,
 }) {
   const [message, setMessage] = useState("");
   const textareaRef = useRef(null);
   const isBusy = Boolean(busyAction);
+  const openPrs = repo.open_prs || [];
 
   useEffect(() => {
     const el = textareaRef.current;
@@ -96,6 +100,28 @@ export default function RepoCard({
         </span>
 
         <div className="repo-badges">
+          {openPrs.length > 0 && (
+            <button
+              type="button"
+              className="mini-badge pr"
+              title={`${openPrs.length} Pull Request(s) aberto(s) — clique para ver · botão direito para ações`}
+              onClick={stopAnd(() => {
+                if (openPrs.length === 1 && onOpenPrDrawer) {
+                  onOpenPrDrawer(repo.id, repo.name, openPrs[0]);
+                } else {
+                  onToggleExpand();
+                }
+              })}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                onOpenPrMenu?.(e, repo.id, repo.name, openPrs[0]);
+              }}
+            >
+              <GitPullRequest size={10} />
+              {openPrs.length}
+            </button>
+          )}
           {repo.behind > 0 && (
             <button
               className="mini-badge behind"
@@ -186,6 +212,34 @@ export default function RepoCard({
       {expanded && (
         <div className="repo-body">
           {repo.error && <div className="repo-error">{repo.error}</div>}
+
+          {openPrs.length > 0 && (
+            <div className="pr-list-box">
+              <div className="pr-list-header">
+                <GitPullRequest size={11} />
+                <span>Pull Requests abertos ({openPrs.length})</span>
+                <span className="pr-list-hint">Botão direito para Merge</span>
+              </div>
+              {openPrs.map((pr) => (
+                <div
+                  key={pr.number}
+                  className="pr-item"
+                  onClick={() => onOpenPrDrawer?.(repo.id, repo.name, pr)}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onOpenPrMenu?.(e, repo.id, repo.name, pr);
+                  }}
+                  title={`PR #${pr.number} · @${pr.user_login}\n${pr.head_ref} → ${pr.base_ref}\nClique para detalhes · Botão direito para Merge / ações`}
+                >
+                  <span className="pr-item-num">#{pr.number}</span>
+                  <span className="pr-item-title">{pr.title}</span>
+                  <span className="pr-item-author">@{pr.user_login}</span>
+                  {pr.draft && <span className="pr-draft-chip">Draft</span>}
+                </div>
+              ))}
+            </div>
+          )}
 
           <div className="commit-input-wrap">
             <textarea

@@ -134,3 +134,21 @@ class GithubCloneRequest(BaseModel):
             raise ValueError("Nome de pasta de destino inválido.")
         return cleaned
 
+
+class PRMergeRequest(BaseModel):
+    merge_method: Literal["merge", "squash", "rebase"] = "merge"
+    commit_title: str | None = Field(default=None, max_length=200)
+    sync_local: bool = True
+
+    @field_validator("commit_title")
+    @classmethod
+    def validate_commit_title(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if not cleaned:
+            return None
+        if "\x00" in cleaned:
+            raise ValueError("Título do commit contém caracteres inválidos.")
+        return cleaned
+

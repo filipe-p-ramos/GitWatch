@@ -291,3 +291,14 @@ Este documento registra as decisões de engenharia, marcos de entrega e evoluç�
   - `installer/GitWatchSetup.cs`: paleta atualizada para fundo `#F8FAFC`, cabeçalho branco com borda `#E2E8F0`, log `#F1F5F9`, textos escuros de alto contraste e botão primário azul `#0E639C`.
   - Recompilado `GitWatch-Setup-v0.2.0.exe` e substituído o asset na **GitHub Release `v0.2.0`**.
 - **Documentação Relacionada:** [doc/29_tema_claro_instalador_setup.md](doc/29_tema_claro_instalador_setup.md)
+
+---
+
+### [2026-12-23] - Marco 30: Suporte a Pull Requests com Merge e Menu de Contexto (Botão Direito)
+- **Status / Objetivo / Motivação:** Resolver a limitação em que Pull Requests abertos no GitHub apareciam apenas como commits soltos de branch remota na timeline, impedindo o usuário de identificá-los, dar merge na `main` ou sincronizar o repositório local direto pelo GitWatch.
+- **Decisões Técnicas / Ações Realizadas:**
+  - `git_service.py` e `account_service.py`: adicionado `parse_github_slug()` (HTTPS/SSH) e integração segura com a API REST do GitHub (`GET /pulls`, `GET /pulls/{n}` + check-runs, `PUT /pulls/{n}/merge`, `PUT /pulls/{n}/update-branch`, `PATCH /pulls/{n}`), com validação estrita anti-*SSRF*/*Path Traversal*.
+  - `models.py`, `monitor_service.py` e `api.py`: adicionados `PRMergeRequest`, polling paralelo de PRs abertos, anotação automática na timeline (`_annotate_timeline_with_prs()`), notificações idempotentes de novos PRs, auditoria (`PR_MERGE`, `PR_UPDATE_BRANCH`, `PR_CLOSE`), `git fetch` + `git pull` automático seguro pós-merge (apenas se branch local limpa e igual à base) e 5 rotas protegidas em `/api/repos/{repo_id}/prs`.
+  - `PullRequestMenu.jsx`, `PullRequestDrawer.jsx`, `RepoCard.jsx`, `TimelineGraph.jsx`, `App.jsx` e `styles.css`: badge `PR N` na barra de resumo e no card, bloco de PRs abertos no card expandido, badge `#N` nos commits correspondentes na timeline, **menu de contexto com botão direito** (`Merge`, `Squash`, `Rebase`, `Atualizar branch`, `Abrir no GitHub`, `Fechar PR`) e drawer de detalhes sem `dangerouslySetInnerHTML`.
+  - `frontend/dist/` recompilado via `npm run build` e validado com `py_compile` + testes unitários.
+- **Documentação Relacionada:** [doc/30_suporte_pull_requests_merge_context_menu.md](doc/30_suporte_pull_requests_merge_context_menu.md)

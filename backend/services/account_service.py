@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import subprocess
 import threading
 import urllib.error
+import urllib.parse
 import urllib.request
 from typing import Any
 
@@ -315,3 +317,216 @@ def get_account_public_status(config: dict[str, Any] | None = None) -> dict[str,
         "saved_name": saved_meta.get("name"),
         "saved_avatar_url": saved_meta.get("avatar_url"),
     }
+
+
+_GH_SLUG_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+_ALLOWED_MERGE_METHODS = {"merge", "squash", "rebase"}
+
+
+def _validate_gh_repo_slug(owner: str, repo: str) -> tuple[str, str]:
+    clean_owner = (owner or "").strip()
+    clean_repo = (repo or "").strip()
+    if (
+        not clean_owner
+        or not clean_repo
+        or clean_owner in {".", ".."}
+        or clean_repo in {".", ".."}
+        or not _GH_SLUG_RE.match(clean_owner)
+        or not _GH_SLUG_RE.match(clean_repo)
+    ):
+        raise AccountError("Identificador de repositório GitHub inválido.")
+    return urllib.parse.quote(clean_owner, safe=""), urllib.parse.quote(clean_repo, safe="")
+
+
+def _validate_pr_number(pr_number: int) -> int:
+    try:
+        num = int(pr_number)
+    except (TypeError, ValueError) as exc:
+        raise AccountError("Número de Pull Request inválido.") from exc
+    if num < 1 or num > 10_000_000:
+        raise AccountError("Número de Pull Request fora do intervalo permitido.")
+    return num
+
+
+def _github_api_request_sync(
+    method: str,
+    path: str,
+    payload: dict[str, Any] | None = None,
+    timeout: float = 20.0,
+) -> Any:
+    """
+    Executa chamada autenticada à API REST do GitHub (HTTPS fixo em api.github.com).
+    Previne SSRF ao aceitar apenas caminhos relativos iniciados por '/'.
+    """
+    token = get_secret(GITHUB_TOKEN_KEY)
+    if not token:
+        raise AccountError("Sessão GitHub não autenticada. Faça login primeiro.")
+    if not path.startswith("/"):
+        raise AccountError("Caminho de API inválido.")
+
+    url = f"https://api.github.com{path}"
+    data_bytes = json.dumps(payload).encode("utf-8") if payload is not None else None
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/vnd.github+json",
+        "User-Agent": "GitWatch-Desktop/0.2",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+    if data_bytes is not None:
+        headers["Content-Type"] = "application/json"
+
+    req = urllib.request.Request(url, data=data_bytes, headers=headers, method=method.upper())
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read().decode("utf-8")
+            return json.loads(raw) if raw.strip() else {}
+    except urllib.error.HTTPError as exc:
+        detail = ""
+        try:
+            err_body = exc.read().decode("utf-8", errors="replace")
+            if err_body.strip():
+                parsed_err = json.loads(err_body)
+                if isinstance(parsed_err, dict):
+                    detail = str(parsed_err.get("message") or "").strip()
+        except Exception:
+            detail = ""
+        if exc.code == 401:
+            raise AccountError("Token GitHub inválido ou expirado.") from exc
+        if exc.code == 403:
+            raise AccountError(detail or "Permissão insuficiente ou limite da API do GitHub atingido.") from exc
+        if exc.code == 404:
+            raise AccountError(detail or "Repositório ou Pull Request não encontrado no GitHub.") from exc
+        if exc.code in {405, 409, 422}:
+            raise AccountError(detail or f"Operação não permitida pelo GitHub (HTTP {exc.code}).") from exc
+        raise AccountError(detail or f"GitHub respondeu HTTP {exc.code}.") from exc
+    except Exception as exc:
+        raise AccountError(f"Não foi possível conectar ao GitHub: {exc}") from exc
+
+
+def _normalize_pr_item(item: dict[str, Any], include_details: bool = False) -> dict[str, Any]:
+    user = item.get("user") if isinstance(item.get("user"), dict) else {}
+    head = item.get("head") if isinstance(item.get("head"), dict) else {}
+    base = item.get("base") if isinstance(item.get("base"), dict) else {}
+    labels_raw = item.get("labels") if isinstance(item.get("labels"), list) else []
+    labels = [
+        {"name": str(lb.get("name") or ""), "color": str(lb.get("color") or "3794ff")}
+        for lb in labels_raw[:6]
+        if isinstance(lb, dict) and lb.get("name")
+    ]
+    body_text = str(item.get("body") or "")
+    normalized: dict[str, Any] = {
+        "number": int(item.get("number") or 0),
+        "title": str(item.get("title") or "").strip(),
+        "state": str(item.get("state") or "open"),
+        "draft": bool(item.get("draft", False)),
+        "user_login": str(user.get("login") or "desconhecido"),
+        "user_avatar": str(user.get("avatar_url") or ""),
+        "head_ref": str(head.get("ref") or ""),
+        "head_sha": str(head.get("sha") or ""),
+        "base_ref": str(base.get("ref") or "main"),
+        "html_url": str(item.get("html_url") or ""),
+        "created_at": str(item.get("created_at") or ""),
+        "updated_at": str(item.get("updated_at") or ""),
+        "labels": labels,
+        "body": body_text[:4000],
+    }
+    if include_details:
+        normalized.update(
+            {
+                "mergeable": item.get("mergeable"),
+                "mergeable_state": str(item.get("mergeable_state") or "unknown"),
+                "additions": int(item.get("additions") or 0),
+                "deletions": int(item.get("deletions") or 0),
+                "changed_files": int(item.get("changed_files") or 0),
+                "commits": int(item.get("commits") or 0),
+                "comments": int(item.get("comments") or 0),
+            }
+        )
+    return normalized
+
+
+def _fetch_checks_summary_sync(owner_q: str, repo_q: str, sha: str) -> dict[str, int | str] | None:
+    if not sha or not re.match(r"^[0-9a-fA-F]{7,40}$", sha):
+        return None
+    try:
+        data = _github_api_request_sync("GET", f"/repos/{owner_q}/{repo_q}/commits/{sha}/check-runs?per_page=20", timeout=10.0)
+        runs = data.get("check_runs") if isinstance(data, dict) else []
+        if not isinstance(runs, list) or not runs:
+            return None
+        total = len(runs)
+        passed = sum(1 for r in runs if isinstance(r, dict) and r.get("conclusion") in {"success", "neutral", "skipped"})
+        failed = sum(1 for r in runs if isinstance(r, dict) and r.get("conclusion") in {"failure", "cancelled", "timed_out", "action_required"})
+        pending = sum(1 for r in runs if isinstance(r, dict) and r.get("status") != "completed")
+        state = "failure" if failed > 0 else "pending" if pending > 0 else "success"
+        return {"total": total, "passed": passed, "failed": failed, "pending": pending, "state": state}
+    except Exception:
+        return None
+
+
+def list_repo_pull_requests_sync(owner: str, repo: str, state: str = "open", per_page: int = 30) -> list[dict[str, Any]]:
+    """Lista Pull Requests de um repositório no GitHub."""
+    owner_q, repo_q = _validate_gh_repo_slug(owner, repo)
+    safe_state = state if state in {"open", "closed", "all"} else "open"
+    safe_per_page = max(1, min(int(per_page), 50))
+    raw_items = _github_api_request_sync(
+        "GET",
+        f"/repos/{owner_q}/{repo_q}/pulls?state={safe_state}&sort=updated&direction=desc&per_page={safe_per_page}",
+    )
+    if not isinstance(raw_items, list):
+        return []
+    return [_normalize_pr_item(item, include_details=False) for item in raw_items if isinstance(item, dict) and item.get("number")]
+
+
+def get_repo_pull_request_sync(owner: str, repo: str, pr_number: int) -> dict[str, Any]:
+    """Obtém detalhes completos e status de merge de um Pull Request específico."""
+    owner_q, repo_q = _validate_gh_repo_slug(owner, repo)
+    num = _validate_pr_number(pr_number)
+    item = _github_api_request_sync("GET", f"/repos/{owner_q}/{repo_q}/pulls/{num}")
+    if not isinstance(item, dict):
+        raise AccountError("Resposta inesperada ao buscar detalhes do Pull Request.")
+    normalized = _normalize_pr_item(item, include_details=True)
+    checks = _fetch_checks_summary_sync(owner_q, repo_q, normalized.get("head_sha", ""))
+    normalized["checks"] = checks
+    return normalized
+
+
+def merge_repo_pull_request_sync(
+    owner: str,
+    repo: str,
+    pr_number: int,
+    merge_method: str = "merge",
+    commit_title: str | None = None,
+) -> dict[str, Any]:
+    """Executa o merge de um Pull Request diretamente pela API do GitHub."""
+    owner_q, repo_q = _validate_gh_repo_slug(owner, repo)
+    num = _validate_pr_number(pr_number)
+    method = (merge_method or "merge").strip().lower()
+    if method not in _ALLOWED_MERGE_METHODS:
+        raise AccountError("Método de merge inválido. Use: merge, squash ou rebase.")
+    payload: dict[str, Any] = {"merge_method": method}
+    if commit_title and commit_title.strip():
+        payload["commit_title"] = commit_title.strip()[:200]
+    res = _github_api_request_sync("PUT", f"/repos/{owner_q}/{repo_q}/pulls/{num}/merge", payload=payload, timeout=30.0)
+    if not isinstance(res, dict):
+        return {"merged": True, "message": "Pull Request mesclado."}
+    return {
+        "merged": bool(res.get("merged", True)),
+        "sha": str(res.get("sha") or ""),
+        "message": str(res.get("message") or "Pull Request mesclado com sucesso."),
+    }
+
+
+def update_repo_pull_request_branch_sync(owner: str, repo: str, pr_number: int) -> dict[str, Any]:
+    """Atualiza a branch do PR no GitHub trazendo os commits novos da branch base."""
+    owner_q, repo_q = _validate_gh_repo_slug(owner, repo)
+    num = _validate_pr_number(pr_number)
+    res = _github_api_request_sync("PUT", f"/repos/{owner_q}/{repo_q}/pulls/{num}/update-branch", payload={}, timeout=30.0)
+    return {"message": str((res or {}).get("message") or "Branch do PR atualizada com a base.")}
+
+
+def close_repo_pull_request_sync(owner: str, repo: str, pr_number: int) -> dict[str, Any]:
+    """Fecha um Pull Request aberto sem realizar merge."""
+    owner_q, repo_q = _validate_gh_repo_slug(owner, repo)
+    num = _validate_pr_number(pr_number)
+    res = _github_api_request_sync("PATCH", f"/repos/{owner_q}/{repo_q}/pulls/{num}", payload={"state": "closed"}, timeout=20.0)
+    return _normalize_pr_item(res if isinstance(res, dict) else {"number": num, "state": "closed"}, include_details=False)

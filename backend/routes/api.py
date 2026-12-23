@@ -15,6 +15,7 @@ from backend.schemas.models import (
     FolderDeleteRequest,
     GithubCloneRequest,
     IgnoredRepoRestoreRequest,
+    PRMergeRequest,
     SettingsUpdateRequest,
     StageRequest,
     WindowModeRequest,
@@ -81,6 +82,62 @@ def build_api_router(monitor: MonitorService, ws_manager: ConnectionManager) -> 
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except GitError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @router.get("/api/repos/{repo_id}/prs", dependencies=protected)
+    async def repo_prs(
+        repo_id: str,
+        refresh: bool = Query(default=False),
+    ) -> dict[str, object]:
+        try:
+            prs = await monitor.action_list_repo_prs(repo_id, refresh=refresh)
+            return {"prs": prs}
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except (GitError, AccountError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @router.get("/api/repos/{repo_id}/prs/{pr_number}", dependencies=protected)
+    async def repo_pr_detail(repo_id: str, pr_number: int) -> dict[str, object]:
+        try:
+            pr = await monitor.action_get_pr_detail(repo_id, pr_number)
+            return {"pr": pr}
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except (GitError, AccountError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @router.post("/api/repos/{repo_id}/prs/{pr_number}/merge", dependencies=protected)
+    async def repo_pr_merge(repo_id: str, pr_number: int, body: PRMergeRequest) -> dict[str, object]:
+        try:
+            return await monitor.action_merge_pr(
+                repo_id=repo_id,
+                pr_number=pr_number,
+                merge_method=body.merge_method,
+                commit_title=body.commit_title,
+                sync_local=body.sync_local,
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except (GitError, AccountError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @router.post("/api/repos/{repo_id}/prs/{pr_number}/update-branch", dependencies=protected)
+    async def repo_pr_update_branch(repo_id: str, pr_number: int) -> dict[str, object]:
+        try:
+            return await monitor.action_update_pr_branch(repo_id, pr_number)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except (GitError, AccountError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @router.post("/api/repos/{repo_id}/prs/{pr_number}/close", dependencies=protected)
+    async def repo_pr_close(repo_id: str, pr_number: int) -> dict[str, object]:
+        try:
+            return await monitor.action_close_pr(repo_id, pr_number)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except (GitError, AccountError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @router.post("/api/repos/{repo_id}/fetch", dependencies=protected)
