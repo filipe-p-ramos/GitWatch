@@ -13,7 +13,7 @@ Este documento registra as decisões de engenharia, marcos de entrega e evoluç�
   - Frontend modular `/frontend` (React 18 + Vite) em tema escuro estilo Antigravity IDE com ações rápidas (`Fetch`, `Pull`, `Push`, `Stage/Unstage`, `Commit`, `Commit & Push`), visualizador de `diff` colorido e timeline unificada em tempo real.
   - Integração nativa Windows (`tray.py` com badge dinâmico, `notifications.py` com deduplicação idempotente, `win32_utils.py` com detecção de taskbar e mutex de instância única).
   - Auditoria persistente em `/logs/`, configuração atômica em `/data/config.json` e inicializador silencioso `iniciar.bat`.
-- **Documentação Relacionada:** [doc/01_arquitetura_inicial_gitwatch.md](file:///C:/Users/Filipe/Documents/Google%20Antigravity/GitWatch/doc/01_arquitetura_inicial_gitwatch.md)
+- **Documentação Relacionada:** [doc/01_arquitetura_inicial_gitwatch.md](doc/01_arquitetura_inicial_gitwatch.md)
 
 ---
 
@@ -23,8 +23,8 @@ Este documento registra as decisões de engenharia, marcos de entrega e evoluç�
   - Removidos parênteses não escapados `(React/Vite)` que quebravam prematuramente o bloco `if (...)` em `iniciar.bat`.
   - Adicionado handler global em `backend/launcher.py` para gravar exceções em `logs/crash.log` e exibir `MessageBoxW` caso falhe sob `pythonw.exe`.
   - Ajustado `ws="auto"` no `uvicorn.Config` para eliminar aviso de depreciação.
-  - Atualizada referência de caminho após movimentação para `C:\Users\Filipe\Documents\Google Antigravity\GitWatch`.
-- **Documentação Relacionada:** [doc/02_correcao_iniciar_bat_e_crash_log.md](file:///C:/Users/Filipe/Documents/Google%20Antigravity/GitWatch/doc/02_correcao_iniciar_bat_e_crash_log.md)
+  - Atualizada referência de caminho após movimentação do projeto para outra pasta local.
+- **Documentação Relacionada:** [doc/02_correcao_iniciar_bat_e_crash_log.md](doc/02_correcao_iniciar_bat_e_crash_log.md)
 
 ---
 
@@ -36,7 +36,7 @@ Este documento registra as decisões de engenharia, marcos de entrega e evoluç�
   - Criado `backend/services/ai_service.py` com suporte a Gemini (grátis), Groq (grátis), OpenAI e Ollama (local), filtro automático de arquivos sensíveis e botão **Generate** em cada `RepoCard`.
   - Gerado `assets/gitwatch.ico` multi-resolução e aplicado `SetCurrentProcessExplicitAppUserModelID` + `WM_SETICON` para substituir o ícone do Python na barra de tarefas.
   - Adicionadas abas **Conta** e **IA** no `SettingsDrawer.jsx` e atualizado CSP `img-src` para avatares do GitHub.
-- **Documentação Relacionada:** [doc/03_conta_github_icone_proprio_e_commit_ia.md](file:///C:/Users/Filipe/Documents/Google%20Antigravity/GitWatch/doc/03_conta_github_icone_proprio_e_commit_ia.md)
+- **Documentação Relacionada:** [doc/03_conta_github_icone_proprio_e_commit_ia.md](doc/03_conta_github_icone_proprio_e_commit_ia.md)
 
 ---
 
@@ -47,7 +47,7 @@ Este documento registra as decisões de engenharia, marcos de entrega e evoluç�
   - Adicionado `_topmost_keeper_loop()` (`0.35s`, `SWP_NOACTIVATE`) em `launcher.py` para manter o widget sempre acima da barra do Windows 11 sem roubar foco.
   - Adicionados trava/destrava persistente (`🔒/🔓` salvando `x, y` via `GetWindowRect`), botão **Encaixar** (`Pin`) e rótulo explícito **`Barra`** na `TitleBar.jsx`.
   - Reduzido `min_size` da janela para `(260, 34)` e compactados os pills de repositório (`38px` de altura) para exibir os 4 projetos lado a lado dentro do vão da barra.
-- **Documentação Relacionada:** [doc/04_barra_tarefas_fixa_e_trava_posicao.md](file:///C:/Users/Filipe/Documents/Google%20Antigravity/GitWatch/doc/04_barra_tarefas_fixa_e_trava_posicao.md)
+- **Documentação Relacionada:** [doc/04_barra_tarefas_fixa_e_trava_posicao.md](doc/04_barra_tarefas_fixa_e_trava_posicao.md)
 
 ---
 
@@ -59,7 +59,7 @@ Este documento registra as decisões de engenharia, marcos de entrega e evoluç�
   - Adicionado `clamp_rect_to_screen()` para impedir que posições salvas fiquem fora da tela visível.
   - Declarados `argtypes`/`restype` 64-bit explícitos em `SetWindowPos`, `FindWindowW`, `FindWindowExW`, `GetWindowRect`, `LoadImageW` e `SendMessageW` (corrigindo erro Win32 `1400` onde `HWND_TOPMOST=-1` era truncado para 32-bit).
   - Ativado `enable_dpi_awareness()` no início do `launcher.py`.
-- **Documentação Relacionada:** [doc/05_correcao_dpi_barra_tarefas.md](file:///C:/Users/Filipe/Documents/Google%20Antigravity/GitWatch/doc/05_correcao_dpi_barra_tarefas.md)
+- **Documentação Relacionada:** [doc/05_correcao_dpi_barra_tarefas.md](doc/05_correcao_dpi_barra_tarefas.md)
 
 ---
 
@@ -70,7 +70,7 @@ Este documento registra as decisões de engenharia, marcos de entrega e evoluç�
   - Adicionadas alças de redimensionamento (`ew-resize`) nas bordas esquerda/direita e ocultada a barra de rolagem horizontal em `TaskbarBar.jsx` / `styles.css`.
   - Adicionado `buildShortLabels()` para remover prefixo comum (ex.: `Actum_`) apenas na visualização compacta, mantendo nome completo no tooltip.
   - Reduzida largura padrão de encaixe para não invadir os ícones centralizados da taskbar.
-- **Documentação Relacionada:** [doc/06_arrastar_e_redimensionar_barra.md](file:///C:/Users/Filipe/Documents/Google%20Antigravity/GitWatch/doc/06_arrastar_e_redimensionar_barra.md)
+- **Documentação Relacionada:** [doc/06_arrastar_e_redimensionar_barra.md](doc/06_arrastar_e_redimensionar_barra.md)
 
 ---
 
@@ -79,7 +79,7 @@ Este documento registra as decisões de engenharia, marcos de entrega e evoluç�
 - **Decisões Técnicas / Ações Realizadas:**
   - Atualizado `_start_interactive_drag()` em `backend/launcher.py` para ignorar `taskbar_locked`, manter `topmost=False` e salvar em `panel_bounds` quando em modo `panel` (preservando intacta a trava/posição de `taskbar_bounds`).
   - `TitleBar.jsx` passou a usar diretamente o arraste nativo Win32 (`begin_drag()`).
-- **Documentação Relacionada:** [doc/07_painel_expandido_sempre_destravado.md](file:///C:/Users/Filipe/Documents/Google%20Antigravity/GitWatch/doc/07_painel_expandido_sempre_destravado.md)
+- **Documentação Relacionada:** [doc/07_painel_expandido_sempre_destravado.md](doc/07_painel_expandido_sempre_destravado.md)
 
 ---
 
@@ -89,7 +89,7 @@ Este documento registra as decisões de engenharia, marcos de entrega e evoluç�
   - Atualizado modelo padrão para `gemini-3.5-flash-lite` no backend, frontend e `data/config.json`.
   - Adicionado fallback automático em caso de `404` e normalização de prefixo `models/` em `ai_service.py`.
   - Melhorado prompt para lidar com arquivos vazios recém-criados.
-- **Documentação Relacionada:** [doc/08_atualizacao_modelo_gemini_35_flash_lite.md](file:///C:/Users/Filipe/Documents/Google%20Antigravity/GitWatch/doc/08_atualizacao_modelo_gemini_35_flash_lite.md)
+- **Documentação Relacionada:** [doc/08_atualizacao_modelo_gemini_35_flash_lite.md](doc/08_atualizacao_modelo_gemini_35_flash_lite.md)
 
 ---
 
@@ -98,7 +98,7 @@ Este documento registra as decisões de engenharia, marcos de entrega e evoluç�
 - **Decisões Técnicas / Ações Realizadas:**
   - Criado `.gitignore` na raiz excluindo `.venv/`, `__pycache__/`, `frontend/node_modules/`, `frontend/dist/`, `data/`, `logs/`, `.env`/chaves e temporários do Windows.
   - Garantido que `iniciar.bat` recria `.venv` e `frontend/dist` automaticamente em qualquer máquina que clonar o projeto.
-- **Documentação Relacionada:** [doc/09_gitignore_repositorio.md](file:///C:/Users/Filipe/Documents/Google%20Antigravity/GitWatch/doc/09_gitignore_repositorio.md)
+- **Documentação Relacionada:** [doc/09_gitignore_repositorio.md](doc/09_gitignore_repositorio.md)
 
 ---
 
@@ -109,7 +109,7 @@ Este documento registra as decisões de engenharia, marcos de entrega e evoluç�
   - Adicionado bloqueio de rotas e monitoramento até login (`401` enquanto deslogado) e ativado `private_mode=True` no `pywebview`.
   - Criado `LoginScreen.jsx` e atualizado `TitleBar.jsx`, `SettingsDrawer.jsx` e `App.jsx` para exigir login ao abrir e limpar estado ao deslogar.
   - Refatorado `win32_utils.py` (`EnumDisplayMonitors`, `MonitorFromPoint`, `GetDpiForMonitor`, `Shell_SecondaryTrayWnd`) e `launcher.py` para arraste livre, encaixe e restauração de `panel_bounds` em qualquer monitor.
-- **Documentação Relacionada:** [doc/10_login_efemero_e_multimonitor.md](file:///c:/Users/filipe.ramos/Documents/Google%20Antigravity/GitWatch/doc/10_login_efemero_e_multimonitor.md)
+- **Documentação Relacionada:** [doc/10_login_efemero_e_multimonitor.md](doc/10_login_efemero_e_multimonitor.md)
 
 ---
 
@@ -119,7 +119,7 @@ Este documento registra as decisões de engenharia, marcos de entrega e evoluç�
   - Ajustados `min-width: 0`, `overflow-x: hidden` e `flex-shrink: 0` em `styles.css` (`.drawer-body`, `.setting-card`, `.folder-item`, `.icon-btn`).
   - Adicionado endpoint `POST /api/folders/remove` e suporte a query/body no `DELETE /api/folders` em `backend/routes/api.py`, com `App.jsx` e `SettingsDrawer.jsx` atualizados.
   - Normalização de caminhos (`Path.resolve()`, case-insensitive e sem barra final) em `MonitorService.remove_folder()`.
-- **Documentação Relacionada:** [doc/11_correcao_exclusao_pastas_monitoradas.md](file:///c:/Users/filipe.ramos/Documents/Google%20Antigravity/GitWatch/doc/11_correcao_exclusao_pastas_monitoradas.md)
+- **Documentação Relacionada:** [doc/11_correcao_exclusao_pastas_monitoradas.md](doc/11_correcao_exclusao_pastas_monitoradas.md)
 
 ---
 
@@ -129,7 +129,7 @@ Este documento registra as decisões de engenharia, marcos de entrega e evoluç�
   - Adicionada leitura/gravação atômica em `.env` (`vault.py`: `GITWATCH_AI_KEY_GEMINI`, `GITWATCH_AI_KEY_GROQ`, `GITWATCH_AI_KEY_OPENAI`), protegido por `.gitignore`.
   - Mantido o token de login GitHub exclusivamente em RAM (arranque sempre deslogado) e ocultados metadados de IA antes do login em `MonitorService.get_snapshot()`.
   - Atualizada a aba **IA** em `SettingsDrawer.jsx`.
-- **Documentação Relacionada:** [doc/12_persistencia_chave_ia_env.md](file:///c:/Users/filipe.ramos/Documents/Google%20Antigravity/GitWatch/doc/12_persistencia_chave_ia_env.md)
+- **Documentação Relacionada:** [doc/12_persistencia_chave_ia_env.md](doc/12_persistencia_chave_ia_env.md)
 
 ---
 
@@ -138,7 +138,7 @@ Este documento registra as decisões de engenharia, marcos de entrega e evoluç�
 - **Decisões Técnicas / Ações Realizadas:**
   - `account_service.py`, `models.py`, `monitor_service.py` e `api.py` atualizados para suportar `GITWATCH_GITHUB_TOKEN` no `.env`, `login_with_saved_token()` e `POST /api/account/remove-saved-token`, mantendo o aplicativo deslogado até confirmação do usuário e sem expor o token ao frontend.
   - `LoginScreen.jsx`, `SettingsDrawer.jsx` e `App.jsx` atualizados com textos fiéis ao armazenamento em `.env`, botão para entrar com o token salvo e opção de removê-lo do `.env`.
-- **Documentação Relacionada:** [doc/13_token_github_env_login.md](file:///c:/Users/filipe.ramos/Documents/Google%20Antigravity/GitWatch/doc/13_token_github_env_login.md)
+- **Documentação Relacionada:** [doc/13_token_github_env_login.md](doc/13_token_github_env_login.md)
 
 ---
 
@@ -147,7 +147,7 @@ Este documento registra as decisões de engenharia, marcos de entrega e evoluç�
 - **Decisões Técnicas / Ações Realizadas:**
   - `RepoCard.jsx`: movidos `FolderOpen` e `ExternalLink` de `.repo-meta-line` para `.repo-actions` com `stopAnd()` e `type="button"`.
   - `styles.css`: adicionado `.repo-actions-divider` entre os atalhos e `Fetch`/`Pull`/`Push`.
-- **Documentação Relacionada:** [doc/14_botoes_pasta_github_cabecalho_repo.md](file:///c:/Users/filipe.ramos/Documents/Google%20Antigravity/GitWatch/doc/14_botoes_pasta_github_cabecalho_repo.md)
+- **Documentação Relacionada:** [doc/14_botoes_pasta_github_cabecalho_repo.md](doc/14_botoes_pasta_github_cabecalho_repo.md)
 
 ---
 
@@ -156,7 +156,7 @@ Este documento registra as decisões de engenharia, marcos de entrega e evoluç�
 - **Decisões Técnicas / Ações Realizadas:**
   - `account_service.py` e `monitor_service.py`: metadados de exibição (`GITWATCH_GITHUB_LOGIN`, `GITWATCH_GITHUB_NAME`, `GITWATCH_GITHUB_AVATAR`) salvos no `.env` local e aquecidos em background no boot (`warm_saved_profile_sync()`), sem iniciar sessão.
   - `LoginScreen.jsx` e `styles.css`: duas telas distintas (escolha de conta salva / formulário de token com botão **Voltar**).
-- **Documentação Relacionada:** [doc/15_redesign_tela_login_conta_salva.md](file:///c:/Users/filipe.ramos/Documents/Google%20Antigravity/GitWatch/doc/15_redesign_tela_login_conta_salva.md)
+- **Documentação Relacionada:** [doc/15_redesign_tela_login_conta_salva.md](doc/15_redesign_tela_login_conta_salva.md)
 
 ---
 
@@ -166,7 +166,7 @@ Este documento registra as decisões de engenharia, marcos de entrega e evoluç�
   - `ai_service.py`, `models.py`, `monitor_service.py` e `api.py`: criado endpoint autenticado `POST /api/ai/models` consultando as APIs ao vivo dos provedores (com fallback `SUGGESTED_MODELS`).
   - `launcher.py`: adicionada `open_external_url()` com allowlist explícita de domínios HTTPS.
   - `SettingsDrawer.jsx` e `styles.css`: `<select>` dinâmico de modelos com botão `↻` de atualização e botão contextual para abrir a página oficial do provedor selecionado.
-- **Documentação Relacionada:** [doc/16_modelos_ia_dinamicos_e_links_chaves.md](file:///c:/Users/filipe.ramos/Documents/Google%20Antigravity/GitWatch/doc/16_modelos_ia_dinamicos_e_links_chaves.md)
+- **Documentação Relacionada:** [doc/16_modelos_ia_dinamicos_e_links_chaves.md](doc/16_modelos_ia_dinamicos_e_links_chaves.md)
 
 ---
 
@@ -175,7 +175,7 @@ Este documento registra as decisões de engenharia, marcos de entrega e evoluç�
 - **Decisões Técnicas / Ações Realizadas:**
   - `RepoCard.jsx`: auto-resize dinâmico da `<textarea>` (`28px` vazia; `48px`–`112px` quando preenchida).
   - `styles.css`: ajustes em `.commit-input-wrap`, `.commit-input.has-text` e alinhamento superior do botão `.ai-gen-btn`.
-- **Documentação Relacionada:** [doc/17_autoaltura_campo_commit.md](file:///c:/Users/filipe.ramos/Documents/Google%20Antigravity/GitWatch/doc/17_autoaltura_campo_commit.md)
+- **Documentação Relacionada:** [doc/17_autoaltura_campo_commit.md](doc/17_autoaltura_campo_commit.md)
 
 ---
 
@@ -184,7 +184,7 @@ Este documento registra as decisões de engenharia, marcos de entrega e evoluç�
 - **Decisões Técnicas / Ações Realizadas:**
   - `monitor_service.py` e `api.py`: adicionados `ahead_commits`, `MonitorService.push_all()` e rota autenticada `POST /api/actions/push-all`.
   - `App.jsx` e `styles.css`: `.stat-pill.ahead` transformado em botão interativo com estado `Enviando...` e tooltip informativo.
-- **Documentação Relacionada:** [doc/18_botao_push_all_resumo.md](file:///c:/Users/filipe.ramos/Documents/Google%20Antigravity/GitWatch/doc/18_botao_push_all_resumo.md)
+- **Documentação Relacionada:** [doc/18_botao_push_all_resumo.md](doc/18_botao_push_all_resumo.md)
 
 ---
 
@@ -194,4 +194,34 @@ Este documento registra as decisões de engenharia, marcos de entrega e evoluç�
   - Recompilado `frontend/dist/` com `npm run build` para sincronizar imediatamente com os Marcos 10–18.
   - Atualizado `iniciar.bat` com verificação automática de timestamps (`LastWriteTimeUtc`) entre `frontend/src`, `frontend/index.html`, `frontend/vite.config.js`, `package*.json` e `frontend/dist/index.html`, executando `npm install` / `npm run build` somente quando necessário (mantendo arranque rápido).
   - Fluxo refatorado com `goto` e tratamento de erro explícito para evitar regressões de parsing no `cmd.exe`.
-- **Documentação Relacionada:** [doc/19_rebuild_automatico_frontend_iniciar_bat.md](file:///C:/Users/Filipe/Documents/Google%20Antigravity/GitWatch/doc/19_rebuild_automatico_frontend_iniciar_bat.md)
+- **Documentação Relacionada:** [doc/19_rebuild_automatico_frontend_iniciar_bat.md](doc/19_rebuild_automatico_frontend_iniciar_bat.md)
+
+---
+
+### [2026-12-23] - Marco 20: Configurações Completas de Notificações e Reorganização da Barra Superior
+- **Status / Objetivo / Motivação:** Criar uma aba dedicada de **Notificações** com todas as configurações nativas suportadas pelo GitWatch (Windows Toast, eventos, som, duração, agrupamento, cooldown, ícone, avisos internos, teste e atalho do Windows) e reorganizar a barra superior (`TitleBar`) na ordem desejada (`GitWatch` → `Barra` → demais botões).
+- **Decisões Técnicas / Ações Realizadas:**
+  - `config.py`, `models.py`, `monitor_service.py` e `api.py`: adicionadas 10 novas opções validadas via Pydantic (`notify_on_remote_commits`, `notify_on_errors`, `notify_on_sync_actions`, `notification_sound`, `notification_duration`, `notification_show_icon`, `notification_group_summary`, `notification_max_per_cycle`, `notification_cooldown_seconds`, `in_app_toasts_enabled`), ativado o disparo real de `notify_on_local_changes` com cooldown anti-spam no `_watch_loop` e criada a rota protegida `POST /api/notifications/test`.
+  - `notifications.py`, `tray.py` e `launcher.py`: geração automática de `assets/gitwatch_toast.png`, suporte a som (incluindo `silent` nativo `<audio silent="true" />`), duração curta/longa, sanitização contra *XML/CDATA Breakout* e *PowerShell Injection*, e atalho seguro `ms-settings:notifications`.
+  - `TitleBar.jsx`, `SettingsDrawer.jsx`, `App.jsx` e `styles.css`: barra superior reorganizada (`GitWatch` → `Barra` → área arrastável → `@usuario` clicável → `Fetch` → `Pasta` → `Configurações` → `Sair` | `Minimizar` → `Ocultar`), nova aba **Notificações** com toggle switches e bundle `frontend/dist/` recompilado.
+- **Documentação Relacionada:** [doc/20_configuracoes_notificacoes_e_reorganizacao_titlebar.md](doc/20_configuracoes_notificacoes_e_reorganizacao_titlebar.md)
+
+---
+
+### [2026-12-23] - Marco 21: Reorganização da Barra Superior, Fechamento Real e Clone do GitHub
+- **Status / Objetivo / Motivação:** Colocar `@usuario` antes do botão `Barra`, remover botões redundantes do header (`Fetch`, `Pasta`, `Deslogar`), separar **Fechar de verdade (`×`)** de **Minimizar para o relógio (bandeja)**, subir `Pasta` para a barra de resumo e permitir buscar/clonar repositórios diretamente da conta GitHub.
+- **Decisões Técnicas / Ações Realizadas:**
+  - `account_service.py`, `git_service.py`, `models.py`, `monitor_service.py` e `api.py`: criadas rotas protegidas `GET /api/github/repos`, `POST /api/github/pick-destination` e `POST /api/github/clone`, com validação estrita de URL HTTPS do GitHub (`validate_github_clone_url`), autenticação via `GIT_CONFIG_*` em memória, `--` anti-*Argument Injection*, checagem anti-*Path Traversal* e auditoria `GITHUB_CLONE`.
+  - `launcher.py`: `_on_closing()` agora encerra o aplicativo completamente (limpando segredos, tray e servidor), mantendo `hide_to_tray()` dedicado ao botão de bandeja/relógio.
+  - `TitleBar.jsx`, `CloneGithubDrawer.jsx`, `App.jsx`, `SettingsDrawer.jsx` e `styles.css`: nova ordem (`GitWatch` → `@usuario` → `Barra` → `Configurações` | `Minimizar` → `Relógio/Bandeja` → `Fechar`), `Pasta` e `GitHub` na barra de resumo, novo modal de importação/clone do GitHub e `frontend/dist/` recompilado.
+- **Documentação Relacionada:** [doc/21_reorganizacao_header_fechar_real_e_clonar_github.md](doc/21_reorganizacao_header_fechar_real_e_clonar_github.md)
+
+---
+
+### [2026-12-23] - Marco 22: Higienização para Repositório Público
+- **Status / Objetivo / Motivação:** Preparar o repositório para visibilidade pública após auditoria completa de segredos (confirmando **zero** tokens, chaves ou senhas reais nos arquivos atuais e em todo o histórico Git).
+- **Decisões Técnicas / Ações Realizadas:**
+  - Removidos caminhos locais absolutos com nome de usuário Windows e links locais em `config.py`, `launcher.py`, `HISTORICO.md`, `doc/01` e `doc/02`.
+  - Convertidos todos os links de documentação no `HISTORICO.md` para links relativos (`doc/XX_...md`), compatíveis com o GitHub.
+  - Reforçado `.gitignore` (UTF-8 limpo, `*.pfx`, `*.p12`, `*.kdbx`, `credentials*.json`, `client_secret*.json`, `*.db`, `*.sqlite*`, exceção `!.env.example`) e criado `.env.example` vazio.
+- **Documentação Relacionada:** [doc/22_higienizacao_repositorio_publico.md](doc/22_higienizacao_repositorio_publico.md)

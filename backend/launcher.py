@@ -12,7 +12,7 @@ from urllib.parse import urlparse
 import uvicorn
 import webview
 
-# Garante que a raiz C:\Users\Filipe\Documents\GitWatch esteja no sys.path
+# Garante que a raiz do projeto esteja no sys.path
 ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
@@ -29,7 +29,7 @@ from backend.core.audit import log_event
 from backend.core.config import APP_NAME, ASSETS_DIR, load_config, save_config
 from backend.core.vault import clear_all_secrets
 from backend.desktop.notifications import send_windows_toast
-from backend.desktop.tray import TrayController, ensure_app_ico_file
+from backend.desktop.tray import TrayController, ensure_app_ico_file, ensure_toast_png_file
 from backend.services.account_service import is_authenticated
 from backend.desktop.win32_utils import (
     acquire_single_instance,
@@ -80,6 +80,8 @@ class GitWatchDesktop:
         self._saved_taskbar_size: tuple[int, int] = (380, 38)
         self._load_saved_sizes()
 
+        self._toast_icon_path: str = str(ASSETS_DIR / "gitwatch_toast.png")
+
         # Liga callbacks entre MonitorService e camada desktop
         self.monitor.on_notify = self._handle_notify
         self.monitor.on_badge_change = self._handle_badge_change
@@ -119,8 +121,23 @@ class GitWatchDesktop:
         if self.server_loop and self.server_loop.is_running():
             asyncio.run_coroutine_threadsafe(coro, self.server_loop)
 
-    def _handle_notify(self, title: str, body: str, repo_id: str | None) -> None:
-        send_windows_toast(title, body)
+    def _handle_notify(
+        self,
+        title: str,
+        body: str,
+        repo_id: str | None,
+        options: dict | None = None,
+    ) -> None:
+        opts = options or {}
+        send_windows_toast(
+            title,
+            body,
+            sound=str(opts.get("sound", "default")),
+            duration=str(opts.get("duration", "short")),
+            show_icon=bool(opts.get("show_icon", True)),
+            icon_path=self._toast_icon_path,
+            tag=opts.get("tag") or repo_id,
+        )
 
     def _handle_badge_change(self, behind_repos: int, dirty_repos: int) -> None:
         if self.tray:
@@ -393,13 +410,15 @@ class GitWatchDesktop:
     def _on_closing(self) -> bool:
         if self._quitting:
             return True
-        # Ao clicar no X, minimiza para a bandeja do sistema para continuar monitorando
-        try:
-            if self.window:
-                self.window.hide()
-        except Exception:
-            pass
-        return False
+        # Fechamento real (Alt+F4, barra de tarefas ou botão X). Para ir ao relógio, usar hide_to_tray().
+        self._quitting = True
+        clear_all_secrets()
+        log_event("INFO", "EXIT", "GitWatch encerrado pelo usuário (sessão e credenciais limpas).")
+        if self.tray:
+            self.tray.stop()
+        if self.server:
+            self.server.should_exit = True
+        return True
 
     def _quit_app(self) -> None:
         self._quitting = True
@@ -481,6 +500,14 @@ class GitWatchDesktop:
                 except Exception:
                     return False
 
+            def open_windows_notification_settings(self) -> bool:
+                """Abre a página nativa de notificações do Windows (URI constante, sem input externo)."""
+                try:
+                    os.startfile("ms-settings:notifications")
+                    return True
+                except Exception:
+                    return False
+
             def open_external_url(self, raw_url: str) -> bool:
                 """Abre apenas URLs oficiais de provedores permitidos (previne Arbitrary URL Launch)."""
                 allowed_hosts = {
@@ -508,6 +535,7 @@ class GitWatchDesktop:
         enable_dpi_awareness()
         set_app_user_model_id("GitWatch.Desktop.App.1")
         ico_path = ensure_app_ico_file(ASSETS_DIR / "gitwatch.ico")
+        self._toast_icon_path = ensure_toast_png_file(ASSETS_DIR / "gitwatch_toast.png")
 
         if not acquire_single_instance():
             focus_existing_window(APP_NAME)

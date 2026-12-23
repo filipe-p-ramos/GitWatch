@@ -2,7 +2,7 @@
 
 **Data:** 2026-12-18  
 **Marco:** 02  
-**Escopo:** Correção da falha silenciosa ao clicar em `iniciar.bat` após mover o projeto para `C:\Users\Filipe\Documents\Google Antigravity\GitWatch`.
+**Escopo:** Correção da falha silenciosa ao clicar em `iniciar.bat` após mover o projeto para outra pasta local.
 
 ---
 

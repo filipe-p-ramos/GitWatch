@@ -71,6 +71,18 @@ def ensure_app_ico_file(target_path) -> str:
     return str(path)
 
 
+def ensure_toast_png_file(target_path) -> str:
+    """Gera o arquivo assets/gitwatch_toast.png usado nas notificações Toast do Windows."""
+    from pathlib import Path
+
+    path = Path(target_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not path.exists():
+        img = create_tray_icon_image(0, 0, size=128)
+        img.save(path, format="PNG")
+    return str(path)
+
+
 class TrayController:
     def __init__(
         self,

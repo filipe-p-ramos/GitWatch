@@ -16,11 +16,22 @@ data/
 logs/
 *.log
 
-# Segredos / variáveis de ambiente (nunca versionar)
+# Segredos / variáveis de ambiente / certificados (nunca versionar)
 .env
 .env.*
+!.env.example
 *.key
 *.pem
+*.pfx
+*.p12
+*.kdbx
+credentials*.json
+client_secret*.json
+
+# Bancos locais / temporários
+*.db
+*.sqlite
+*.sqlite3
 
 # Artefatos temporários de build/sistema
 Thumbs.db

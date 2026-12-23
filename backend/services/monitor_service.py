@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from pathlib import Path
 from typing import Any, Callable
 
@@ -11,6 +12,7 @@ from backend.core.config import load_config, normalize_folder_path, save_config
 from backend.services.account_service import (
     get_account_public_status,
     is_authenticated,
+    list_github_repos_sync,
     login_with_saved_token,
     login_with_token,
     logout_github,
@@ -29,6 +31,7 @@ from backend.services.ai_service import (
 )
 from backend.services.git_service import (
     GitError,
+    clone_github_repo,
     commit_repo,
     discover_git_repos,
     fetch_repo,
@@ -41,6 +44,7 @@ from backend.services.git_service import (
     push_repo,
     stage_files,
     unstage_files,
+    validate_github_clone_url,
 )
 from backend.services.ws_manager import ConnectionManager
 
@@ -74,6 +78,9 @@ class MonitorService:
         self._timeline: list[dict[str, Any]] = []
         self._notified_hashes: set[str] = set()
         self._initialized_notifications = False
+        self._local_notify_last: dict[str, float] = {}
+        self._error_notify_last: dict[str, float] = {}
+        self._prev_dirty_counts: dict[str, int] = {}
         self._is_fetching = False
         self._last_fetch_at: str | None = None
         self._tasks: list[asyncio.Task[Any]] = []
@@ -82,7 +89,7 @@ class MonitorService:
         self._scan_lock = asyncio.Lock()
 
         # Callbacks injetados pela camada desktop (tray, toast, janela)
-        self.on_notify: Callable[[str, str, str | None], None] | None = None
+        self.on_notify: Callable[..., None] | None = None
         self.on_badge_change: Callable[[int, int], None] | None = None
         self.on_window_mode: Callable[[str, str | None], None] | None = None
         self.on_pick_folder: Callable[[], str | None] | None = None
@@ -135,6 +142,7 @@ class MonitorService:
                 "config": {
                     "monitoring_paused": bool(self.config.get("monitoring_paused", False)),
                     "poll_interval_seconds": int(self.config.get("poll_interval_seconds", 45)),
+                    "in_app_toasts_enabled": bool(self.config.get("in_app_toasts_enabled", True)),
                     "window_mode": "panel",
                     "watched_folders": [],
                 },
@@ -194,6 +202,60 @@ class MonitorService:
             },
             "logs": get_recent_logs(60),
         }
+
+    def _notification_options(self) -> dict[str, Any]:
+        return {
+            "sound": str(self.config.get("notification_sound", "default")),
+            "duration": str(self.config.get("notification_duration", "short")),
+            "show_icon": bool(self.config.get("notification_show_icon", True)),
+        }
+
+    def _dispatch_toast(
+        self,
+        title: str,
+        body: str,
+        repo_id: str | None = None,
+        category: str = "remote",
+        force: bool = False,
+    ) -> bool:
+        if not self.on_notify:
+            return False
+        if not force:
+            if not bool(self.config.get("notifications_enabled", True)):
+                return False
+            category_map = {
+                "remote": "notify_on_remote_commits",
+                "local": "notify_on_local_changes",
+                "error": "notify_on_errors",
+                "sync": "notify_on_sync_actions",
+            }
+            cfg_key = category_map.get(category)
+            if cfg_key and not bool(self.config.get(cfg_key, category == "remote")):
+                return False
+        options = self._notification_options()
+        options["tag"] = f"{category}-{repo_id or 'all'}"
+        try:
+            self.on_notify(title, body, repo_id, options)
+            return True
+        except TypeError:
+            # Fallback para callbacks legados com apenas 3 argumentos
+            try:
+                self.on_notify(title, body, repo_id)
+                return True
+            except Exception:
+                return False
+        except Exception:
+            return False
+
+    def _notify_error_throttled(self, key: str, title: str, body: str, repo_id: str | None = None) -> None:
+        if not bool(self.config.get("notifications_enabled", True)) or not bool(self.config.get("notify_on_errors", False)):
+            return
+        cooldown = max(15, int(self.config.get("notification_cooldown_seconds", 60)))
+        now = time.monotonic()
+        if now - self._error_notify_last.get(key, 0.0) < cooldown:
+            return
+        self._error_notify_last[key] = now
+        self._dispatch_toast(title, body, repo_id, category="error")
 
     def _update_badge(self) -> None:
         if not self.on_badge_change:
@@ -306,7 +368,15 @@ class MonitorService:
             except GitError as exc:
                 err_count += 1
                 self._emit_log("WARN", "FETCH", str(exc), rpath.name)
+                self._notify_error_throttled(
+                    f"fetch:{rid}",
+                    f"Falha no Fetch ({rpath.name})",
+                    str(exc),
+                    rid,
+                )
             await self._refresh_single_repo(rid)
+            # Atualiza linha de base local após fetch para não disparar falso alerta depois
+            self._prev_dirty_counts[rid] = int(self._repo_states.get(rid, {}).get("dirty_count", 0))
 
             # Verifica commits novos vindos do GitHub (idempotência via _notified_hashes)
             incoming = await get_incoming_commits(rpath, limit=10)
@@ -314,13 +384,19 @@ class MonitorService:
             for c in incoming:
                 self._notified_hashes.add(f"{rid}:{c['hash']}")
 
-            if fresh and notify and self._initialized_notifications and self.config.get("notifications_enabled", True):
+            if (
+                fresh
+                and notify
+                and self._initialized_notifications
+                and bool(self.config.get("notifications_enabled", True))
+                and bool(self.config.get("notify_on_remote_commits", True))
+            ):
                 top = fresh[0]
                 if len(fresh) == 1:
                     body = f"{top['author']}: {top['subject']}"
                 else:
                     body = f"{len(fresh)} novos commits — último: {top['subject']} ({top['author']})"
-                new_notifications.append((f"Atualização em {rpath.name}", body, rid))
+                new_notifications.append((rpath.name, f"Atualização em {rpath.name}", body, rid))
 
         try:
             await asyncio.gather(
@@ -335,20 +411,27 @@ class MonitorService:
             await self.broadcast_state()
 
         if new_notifications and self.on_notify:
-            for title, body, rid in new_notifications[:3]:
-                try:
-                    self.on_notify(title, body, rid)
-                except Exception:
-                    pass
-            if len(new_notifications) > 3:
-                try:
-                    self.on_notify(
+            group_summary = bool(self.config.get("notification_group_summary", False))
+            max_per_cycle = max(1, min(10, int(self.config.get("notification_max_per_cycle", 3))))
+            if group_summary and len(new_notifications) > 1:
+                names = ", ".join(item[0] for item in new_notifications[:3])
+                extra = f" e mais {len(new_notifications) - 3}" if len(new_notifications) > 3 else ""
+                self._dispatch_toast(
+                    f"GitWatch — {len(new_notifications)} repositórios atualizados",
+                    f"Novos commits em: {names}{extra}.",
+                    None,
+                    category="remote",
+                )
+            else:
+                for _, title, body, rid in new_notifications[:max_per_cycle]:
+                    self._dispatch_toast(title, body, rid, category="remote")
+                if len(new_notifications) > max_per_cycle:
+                    self._dispatch_toast(
                         "GitWatch — Mais atualizações",
-                        f"Outros {len(new_notifications) - 3} repositório(s) têm novos commits.",
+                        f"Outros {len(new_notifications) - max_per_cycle} repositório(s) têm novos commits.",
                         None,
+                        category="remote",
                     )
-                except Exception:
-                    pass
 
         return {"ok": ok_count, "errors": err_count}
 
@@ -380,6 +463,10 @@ class MonitorService:
             await self._refresh_single_repo(rid)
         await self._rebuild_timeline()
         await self.broadcast_state()
+        if errors > 0:
+            self._dispatch_toast("GitWatch — Pull All com erro", f"{pulled} atualizado(s), {errors} erro(s).", None, category="error")
+        elif pulled > 0:
+            self._dispatch_toast("GitWatch — Pull All concluído", f"{pulled} repositório(s) atualizado(s).", None, category="sync")
         return {"pulled": pulled, "errors": errors, "message": f"Pull concluído: {pulled} ok, {errors} erro(s)."}
 
     async def push_all(self) -> dict[str, Any]:
@@ -402,12 +489,20 @@ class MonitorService:
             await self._refresh_single_repo(rid)
         await self._rebuild_timeline()
         await self.broadcast_state()
+        if errors > 0:
+            self._dispatch_toast("GitWatch — Push All com erro", f"{pushed} enviado(s), {errors} erro(s).", None, category="error")
+        elif pushed > 0:
+            self._dispatch_toast("GitWatch — Push All concluído", f"{pushed} repositório(s) enviado(s) ao remoto.", None, category="sync")
         return {"pushed": pushed, "errors": errors, "message": f"Push concluído: {pushed} ok, {errors} erro(s)."}
 
     # --- Ações por repositório ---
     async def action_fetch_repo(self, repo_id: str) -> str:
         rpath, _ = self.resolve_repo(repo_id)
-        msg = await fetch_repo(repo_id, rpath)
+        try:
+            msg = await fetch_repo(repo_id, rpath)
+        except GitError as exc:
+            self._dispatch_toast(f"Falha no Fetch ({rpath.name})", str(exc), repo_id, category="error")
+            raise
         await self._refresh_single_repo(repo_id)
         await self._rebuild_timeline()
         await self.broadcast_state()
@@ -416,20 +511,30 @@ class MonitorService:
 
     async def action_pull_repo(self, repo_id: str) -> str:
         rpath, _ = self.resolve_repo(repo_id)
-        msg = await pull_repo(repo_id, rpath)
+        try:
+            msg = await pull_repo(repo_id, rpath)
+        except GitError as exc:
+            self._dispatch_toast(f"Falha no Pull ({rpath.name})", str(exc), repo_id, category="error")
+            raise
         await self._refresh_single_repo(repo_id)
         await self._rebuild_timeline()
         await self.broadcast_state()
         self._emit_log("INFO", "PULL", msg, rpath.name)
+        self._dispatch_toast(f"Pull concluído ({rpath.name})", msg, repo_id, category="sync")
         return msg
 
     async def action_push_repo(self, repo_id: str) -> str:
         rpath, _ = self.resolve_repo(repo_id)
-        msg = await push_repo(repo_id, rpath)
+        try:
+            msg = await push_repo(repo_id, rpath)
+        except GitError as exc:
+            self._dispatch_toast(f"Falha no Push ({rpath.name})", str(exc), repo_id, category="error")
+            raise
         await self._refresh_single_repo(repo_id)
         await self._rebuild_timeline()
         await self.broadcast_state()
         self._emit_log("INFO", "PUSH", msg, rpath.name)
+        self._dispatch_toast(f"Push concluído ({rpath.name})", msg, repo_id, category="sync")
         return msg
 
     async def action_stage(self, repo_id: str, paths: list[str], stage_all: bool) -> None:
@@ -446,7 +551,11 @@ class MonitorService:
 
     async def action_commit(self, repo_id: str, message: str, stage_all: bool, push_after: bool) -> dict[str, str]:
         rpath, _ = self.resolve_repo(repo_id)
-        res = await commit_repo(repo_id, rpath, message, stage_all, push_after)
+        try:
+            res = await commit_repo(repo_id, rpath, message, stage_all, push_after)
+        except GitError as exc:
+            self._dispatch_toast(f"Falha no Commit ({rpath.name})", str(exc), repo_id, category="error")
+            raise
         self._emit_log(
             "INFO",
             "COMMIT_PUSH" if push_after else "COMMIT",
@@ -454,8 +563,11 @@ class MonitorService:
             rpath.name,
         )
         await self._refresh_single_repo(repo_id)
+        self._prev_dirty_counts[repo_id] = int(self._repo_states.get(repo_id, {}).get("dirty_count", 0))
         await self._rebuild_timeline()
         await self.broadcast_state()
+        if push_after:
+            self._dispatch_toast(f"Commit & Push ({rpath.name})", message[:120], repo_id, category="sync")
         return res
 
     async def action_get_diff(self, repo_id: str, file_path: str | None = None, staged: bool = False) -> str:
@@ -498,6 +610,9 @@ class MonitorService:
         self._timeline.clear()
         self._notified_hashes.clear()
         self._initialized_notifications = False
+        self._local_notify_last.clear()
+        self._error_notify_last.clear()
+        self._prev_dirty_counts.clear()
         self._last_fetch_at = None
         self._watcher_restart.set()
         details: list[str] = []
@@ -521,6 +636,94 @@ class MonitorService:
         self._emit_log("INFO", "ACCOUNT_ENV_CLEAR", "Token GitHub salvo removido do arquivo .env local.")
         await self.broadcast_state()
         return self.get_snapshot()
+
+    async def action_list_github_repos(self, query: str | None = None) -> list[dict[str, Any]]:
+        items = await asyncio.to_thread(list_github_repos_sync, query, 100)
+        # Marca quais repositórios já estão sendo monitorados localmente (por remote origin)
+        monitored_slugs: set[str] = set()
+        for st in self._repo_states.values():
+            raw = str(st.get("remote_url") or "").strip()
+            if not raw:
+                continue
+            slug = ""
+            if raw.startswith("git@github.com:"):
+                slug = raw[len("git@github.com:") :].removesuffix(".git").strip("/").lower()
+            else:
+                try:
+                    _, owner, rname = validate_github_clone_url(raw)
+                    slug = f"{owner}/{rname}".lower()
+                except GitError:
+                    slug = ""
+            if slug:
+                monitored_slugs.add(slug)
+
+        for item in items:
+            full_name = str(item.get("full_name") or "").lower()
+            item["already_monitored"] = bool(full_name and full_name in monitored_slugs)
+        return items
+
+    def _is_path_already_watched(self, target_dir: Path) -> bool:
+        depth = int(self.config.get("scan_depth", 2))
+        resolved_target = target_dir.resolve()
+        for raw_folder in self.config.get("watched_folders", []):
+            try:
+                root = normalize_folder_path(raw_folder)
+                rel = resolved_target.relative_to(root)
+                if len(rel.parts) <= depth:
+                    return True
+            except Exception:
+                continue
+        return False
+
+    async def action_clone_github_repo(
+        self,
+        clone_url: str,
+        destination_dir: str,
+        folder_name: str | None = None,
+        monitor_mode: str = "repo",
+    ) -> dict[str, Any]:
+        dest_path = normalize_folder_path(destination_dir)
+        cloned = await clone_github_repo(
+            raw_url=clone_url,
+            destination_dir=dest_path,
+            folder_name=folder_name,
+        )
+        target_dir = Path(cloned["path"]).resolve()
+        self._emit_log(
+            "INFO",
+            "GITHUB_CLONE",
+            f"Repositório clonado em {target_dir}",
+            cloned["full_name"],
+        )
+
+        added_folder: str | None = None
+        if monitor_mode in {"repo", "parent"}:
+            if self._is_path_already_watched(target_dir):
+                self._watcher_restart.set()
+                await self.rescan_and_refresh(fetch_remote=False)
+            else:
+                watch_target = str(dest_path if monitor_mode == "parent" else target_dir)
+                folders = list(self.config.get("watched_folders", []))
+                if watch_target.lower() not in {f.lower() for f in folders}:
+                    folders.append(watch_target)
+                    self.config["watched_folders"] = folders
+                    save_config(self.config)
+                    added_folder = watch_target
+                    self._emit_log("INFO", "FOLDER_ADD", f"Pasta adicionada após clone: {watch_target}")
+                self._watcher_restart.set()
+                await self.rescan_and_refresh(fetch_remote=False)
+
+        self._dispatch_toast(
+            f"Clone concluído ({cloned['name']})",
+            f"Salvo em {target_dir}",
+            None,
+            category="sync",
+        )
+        return {
+            "cloned": cloned,
+            "added_folder": added_folder,
+            "state": self.get_snapshot(),
+        }
 
     async def action_update_ai(self, updates: dict[str, Any]) -> dict[str, Any]:
         ai_cfg = dict(self.config.get("ai") or {})
@@ -653,6 +856,27 @@ class MonitorService:
                 await self.broadcast_state()
         return self.get_snapshot()
 
+    async def action_test_notification(self) -> dict[str, Any]:
+        sound = str(self.config.get("notification_sound", "default"))
+        duration = str(self.config.get("notification_duration", "short"))
+        sent = self._dispatch_toast(
+            "GitWatch — Teste de Notificação",
+            f"Notificação do Windows funcionando! (Som: {sound}, Duração: {duration}).",
+            None,
+            category="test",
+            force=True,
+        )
+        self._emit_log("INFO", "NOTIF_TEST", f"Notificação de teste disparada (enviada={sent}).")
+        return {
+            "sent": sent,
+            "notifications_enabled": bool(self.config.get("notifications_enabled", True)),
+            "message": (
+                "Notificação de teste enviada para o Windows."
+                if sent
+                else "Subsistema de notificações desktop indisponível neste modo."
+            ),
+        }
+
     # --- Loops em background ---
     async def _poll_loop(self) -> None:
         while not self._stop_event.is_set():
@@ -708,6 +932,33 @@ class MonitorService:
                             *(self._refresh_single_repo(rid) for rid in affected),
                             return_exceptions=True,
                         )
+                        now = time.monotonic()
+                        cooldown = max(15, int(self.config.get("notification_cooldown_seconds", 60)))
+                        can_notify_local = (
+                            bool(self.config.get("notifications_enabled", True))
+                            and bool(self.config.get("notify_on_local_changes", False))
+                            and not bool(self.config.get("monitoring_paused", False))
+                        )
+                        for rid in affected:
+                            st = self._repo_states.get(rid)
+                            if not st:
+                                continue
+                            curr_dirty = int(st.get("dirty_count", 0))
+                            prev_dirty = self._prev_dirty_counts.get(rid)
+                            self._prev_dirty_counts[rid] = curr_dirty
+                            if not can_notify_local or prev_dirty is None or curr_dirty <= 0:
+                                continue
+                            turned_dirty = prev_dirty == 0 and curr_dirty > 0
+                            grew_dirty = curr_dirty > prev_dirty
+                            if (turned_dirty or grew_dirty) and (now - self._local_notify_last.get(rid, 0.0) >= cooldown):
+                                self._local_notify_last[rid] = now
+                                rname = st.get("name", "Repositório")
+                                self._dispatch_toast(
+                                    f"Alterações locais em {rname}",
+                                    f"{curr_dirty} arquivo(s) pendente(s) para commit.",
+                                    rid,
+                                    category="local",
+                                )
                         await self.broadcast_state()
             except asyncio.CancelledError:
                 break

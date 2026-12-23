@@ -9,7 +9,7 @@
 ## 1. Motivação e Requisitos
 
 - O GitHub Desktop exige navegação individual entre repositórios, dificultando acompanhar múltiplos projetos simultaneamente (ex.: uma pasta com 4 projetos).
-- O usuário solicitou um **programa real de Windows** (não uma aba de navegador), **portable** (sem instalador, localizado em `C:\Users\Filipe\Documents\GitWatch`), com:
+- O usuário solicitou um **programa real de Windows** (não uma aba de navegador), **portable** (sem instalador, localizado na própria pasta raiz do projeto `GitWatch`), com:
   - Visual escuro compacto empilhando todos os repositórios da pasta + grafo/timeline em tempo real (referência: painel Source Control do Antigravity IDE).
   - **Modo Barra (Taskbar Overlay)** inspirado em *TBH: Task Bar Hero*: faixa horizontal fina, sem bordas e *always-on-top*, pousada sobre ou logo acima da barra inferior do Windows.
   - **Bandeja do Sistema (System Tray)** perto do relógio com badge numérico dinâmico.

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, FolderPlus, RefreshCw } from "lucide-react";
+import { ArrowDown, ArrowUp, FolderPlus, Github, RefreshCw } from "lucide-react";
 import { apiRequest, buildWsUrl, getDesktopBridge } from "./lib/api.js";
 import TitleBar from "./components/TitleBar.jsx";
 import RepoCard from "./components/RepoCard.jsx";
@@ -8,11 +8,28 @@ import TaskbarBar from "./components/TaskbarBar.jsx";
 import DiffDrawer from "./components/DiffDrawer.jsx";
 import LoginScreen from "./components/LoginScreen.jsx";
 import SettingsDrawer from "./components/SettingsDrawer.jsx";
+import CloneGithubDrawer from "./components/CloneGithubDrawer.jsx";
 
 export default function App() {
   const [snapshot, setSnapshot] = useState({
     authenticated: false,
-    config: { watched_folders: [], monitoring_paused: false, poll_interval_seconds: 45 },
+    config: {
+      watched_folders: [],
+      monitoring_paused: false,
+      poll_interval_seconds: 45,
+      notifications_enabled: true,
+      notify_on_remote_commits: true,
+      notify_on_local_changes: false,
+      notify_on_errors: false,
+      notify_on_sync_actions: false,
+      notification_sound: "default",
+      notification_duration: "short",
+      notification_show_icon: true,
+      notification_group_summary: false,
+      notification_max_per_cycle: 3,
+      notification_cooldown_seconds: 60,
+      in_app_toasts_enabled: true,
+    },
     repos: [],
     timeline: [],
     account: { mode: "logged_out", connected: false },
@@ -30,12 +47,17 @@ export default function App() {
   const [toast, setToast] = useState(null);
   const [diffState, setDiffState] = useState(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState("general");
+  const [cloneOpen, setCloneOpen] = useState(false);
 
   const toastTimer = useRef(null);
   const wsRef = useRef(null);
   const reconnectTimer = useRef(null);
+  const inAppToastsRef = useRef(true);
+  inAppToastsRef.current = snapshot?.config?.in_app_toasts_enabled !== false;
 
   const showToast = useCallback((message, kind = "info") => {
+    if (kind !== "error" && !inAppToastsRef.current) return;
     setToast({ message, kind });
     if (toastTimer.current) clearTimeout(toastTimer.current);
     toastTimer.current = setTimeout(() => setToast(null), 3600);
@@ -206,6 +228,15 @@ export default function App() {
     }
   };
 
+  const handleTestNotification = async () => {
+    try {
+      const res = await apiRequest("/api/notifications/test", { method: "POST" });
+      showToast(res.message || "Teste enviado.", res.sent ? "success" : "error");
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  };
+
   const handleRepoAction = async (repoId, action, label) => {
     setRepoBusy(repoId, action);
     try {
@@ -284,6 +315,7 @@ export default function App() {
         body: JSON.stringify({ clear_gcm: clearGcm, remove_saved_token: removeSavedToken }),
       });
       setSettingsOpen(false);
+      setCloneOpen(false);
       setDiffState(null);
       setExpandedRepos({});
       setFocusedRepoId(null);
@@ -407,15 +439,25 @@ export default function App() {
         connected={connected}
         authenticated={isAuthed}
         account={account}
-        isFetching={summary.is_fetching}
         totalRepos={summary.total_repos}
-        onFetchAll={handleFetchAll}
-        onAddFolder={handlePickFolder}
         onSwitchTaskbar={() => switchWindowMode("taskbar")}
-        onOpenSettings={() => setSettingsOpen((v) => !v)}
-        onLogout={handleLogoutGithub}
+        onOpenSettings={() => {
+          setCloneOpen(false);
+          if (settingsOpen && settingsTab === "general") {
+            setSettingsOpen(false);
+          } else {
+            setSettingsTab("general");
+            setSettingsOpen(true);
+          }
+        }}
+        onOpenAccount={() => {
+          setCloneOpen(false);
+          setSettingsTab("account");
+          setSettingsOpen(true);
+        }}
         onMinimize={handleMinimize}
         onHideTray={handleHideTray}
+        onQuit={handleQuit}
       />
 
       {!isAuthed ? (
@@ -464,9 +506,30 @@ export default function App() {
             </button>
           )}
           <button
+            type="button"
+            className="chip-btn"
+            onClick={handlePickFolder}
+            title="Adicionar pasta local de projetos"
+          >
+            <FolderPlus size={11} /> Pasta
+          </button>
+          <button
+            type="button"
+            className="chip-btn"
+            onClick={() => {
+              setSettingsOpen(false);
+              setCloneOpen(true);
+            }}
+            title="Buscar e clonar um repositório direto do GitHub"
+          >
+            <Github size={11} /> GitHub
+          </button>
+          <button
+            type="button"
             className="chip-btn"
             onClick={handleFetchAll}
             disabled={summary.is_fetching}
+            title="Verificar atualizações em todos os repositórios (Fetch All)"
           >
             <RefreshCw size={11} className={summary.is_fetching ? "spin" : ""} /> Fetch
           </button>
@@ -477,27 +540,27 @@ export default function App() {
         <section className="repos-section">
           <div className="section-header">
             <span>Repositórios ({repos.length})</span>
-            <div className="section-header-right">
-              <button
-                className="chip-btn"
-                style={{ padding: "1px 6px", fontSize: 10.5 }}
-                onClick={handlePickFolder}
-              >
-                <FolderPlus size={11} /> Pasta
-              </button>
-            </div>
           </div>
 
           <div className="repos-scroll">
             {repos.length === 0 ? (
               <div className="empty-state">
                 <p>
-                  Escolha a pasta onde ficam seus projetos Git (ex: uma pasta com 4 projetos).
-                  O GitWatch descobre e monitora todos automaticamente em tempo real.
+                  Escolha uma pasta com seus projetos Git locais ou importe um repositório
+                  diretamente da sua conta do GitHub.
                 </p>
-                <button className="chip-btn primary" onClick={handlePickFolder}>
-                  <FolderPlus size={13} /> Selecionar Pasta de Projetos
-                </button>
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", justifyContent: "center" }}>
+                  <button className="chip-btn primary" onClick={handlePickFolder}>
+                    <FolderPlus size={13} /> Selecionar Pasta
+                  </button>
+                  <button
+                    type="button"
+                    className="chip-btn"
+                    onClick={() => setCloneOpen(true)}
+                  >
+                    <Github size={13} /> Importar do GitHub
+                  </button>
+                </div>
               </div>
             ) : (
               repos.map((repo) => (
@@ -550,8 +613,20 @@ export default function App() {
       </footer>
 
       <DiffDrawer diffState={diffState} onClose={() => setDiffState(null)} />
+      <CloneGithubDrawer
+        open={cloneOpen}
+        watchedFolders={config.watched_folders || []}
+        onClose={() => setCloneOpen(false)}
+        onCloned={(res) => {
+          if (res?.state) setSnapshot(res.state);
+          const name = res?.cloned?.name || "Repositório";
+          showToast(`${name} clonado com sucesso!`, "success");
+        }}
+      />
       <SettingsDrawer
         open={settingsOpen}
+        activeTab={settingsTab}
+        onTabChange={setSettingsTab}
         config={config}
         account={account}
         ai={ai}
@@ -560,6 +635,7 @@ export default function App() {
         onPickFolder={handlePickFolder}
         onRemoveFolder={handleRemoveFolder}
         onUpdateSettings={handleUpdateSettings}
+        onTestNotification={handleTestNotification}
         onLoginGithub={async (tok) => (await handleLoginGithub(tok)).ok}
         onLogoutGithub={handleLogoutGithub}
         onUpdateAI={handleUpdateAI}

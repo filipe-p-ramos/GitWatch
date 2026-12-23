@@ -13,6 +13,7 @@ from backend.schemas.models import (
     CommitRequest,
     FolderCreateRequest,
     FolderDeleteRequest,
+    GithubCloneRequest,
     SettingsUpdateRequest,
     StageRequest,
     WindowModeRequest,
@@ -198,6 +199,10 @@ def build_api_router(monitor: MonitorService, ws_manager: ConnectionManager) -> 
     async def update_settings(body: SettingsUpdateRequest) -> dict[str, object]:
         return await monitor.update_settings(body.model_dump(exclude_none=True))
 
+    @router.post("/api/notifications/test", dependencies=protected)
+    async def test_notification() -> dict[str, object]:
+        return await monitor.action_test_notification()
+
     @router.post("/api/window/mode", dependencies=session_only)
     async def change_window_mode(body: WindowModeRequest) -> dict[str, str]:
         if monitor.on_window_mode:
@@ -225,6 +230,37 @@ def build_api_router(monitor: MonitorService, ws_manager: ConnectionManager) -> 
     @router.post("/api/account/remove-saved-token", dependencies=session_only)
     async def account_remove_saved_token() -> dict[str, object]:
         return await monitor.action_remove_saved_github_token()
+
+    @router.get("/api/github/repos", dependencies=protected)
+    async def github_list_repos(q: str | None = Query(default=None, max_length=120)) -> dict[str, object]:
+        try:
+            repos = await monitor.action_list_github_repos(query=q)
+            return {"repos": repos}
+        except AccountError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @router.post("/api/github/pick-destination", dependencies=protected)
+    async def github_pick_destination() -> dict[str, object]:
+        if not monitor.on_pick_folder:
+            raise HTTPException(status_code=501, detail="Seletor nativo indisponível fora do modo desktop.")
+        import asyncio
+
+        selected = await asyncio.to_thread(monitor.on_pick_folder)
+        if not selected:
+            return {"cancelled": True, "path": None}
+        return {"cancelled": False, "path": selected}
+
+    @router.post("/api/github/clone", dependencies=protected)
+    async def github_clone(body: GithubCloneRequest) -> dict[str, object]:
+        try:
+            return await monitor.action_clone_github_repo(
+                clone_url=body.clone_url,
+                destination_dir=body.destination_dir,
+                folder_name=body.folder_name,
+                monitor_mode=body.monitor_mode,
+            )
+        except (GitError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @router.put("/api/ai/settings", dependencies=protected)
     async def update_ai_settings(body: AISettingsRequest) -> dict[str, object]:

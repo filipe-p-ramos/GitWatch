@@ -47,7 +47,17 @@ class StageRequest(BaseModel):
 class SettingsUpdateRequest(BaseModel):
     poll_interval_seconds: int | None = Field(default=None, ge=10, le=3600)
     notifications_enabled: bool | None = None
+    notify_on_remote_commits: bool | None = None
     notify_on_local_changes: bool | None = None
+    notify_on_errors: bool | None = None
+    notify_on_sync_actions: bool | None = None
+    notification_sound: Literal["default", "silent", "im", "mail", "reminder", "sms"] | None = None
+    notification_duration: Literal["short", "long"] | None = None
+    notification_show_icon: bool | None = None
+    notification_group_summary: bool | None = None
+    notification_max_per_cycle: int | None = Field(default=None, ge=1, le=10)
+    notification_cooldown_seconds: int | None = Field(default=None, ge=15, le=600)
+    in_app_toasts_enabled: bool | None = None
     auto_fetch_enabled: bool | None = None
     monitoring_paused: bool | None = None
     scan_depth: int | None = Field(default=None, ge=1, le=4)
@@ -84,4 +94,31 @@ class AIModelsRequest(BaseModel):
     provider: Literal["gemini", "groq", "openai", "ollama"]
     api_key: str | None = Field(default=None, max_length=400)
     ollama_url: str | None = Field(default=None, max_length=200)
+
+
+class GithubCloneRequest(BaseModel):
+    clone_url: str = Field(..., min_length=15, max_length=300)
+    destination_dir: str = Field(..., min_length=2, max_length=500)
+    folder_name: str | None = Field(default=None, min_length=1, max_length=120)
+    monitor_mode: Literal["repo", "parent", "none"] = "repo"
+
+    @field_validator("clone_url", "destination_dir")
+    @classmethod
+    def reject_null_bytes(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned or "\x00" in cleaned:
+            raise ValueError("Valor contém caracteres inválidos.")
+        return cleaned
+
+    @field_validator("folder_name")
+    @classmethod
+    def validate_folder_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if not cleaned:
+            return None
+        if "\x00" in cleaned or "/" in cleaned or "\\" in cleaned or cleaned in {".", ".."}:
+            raise ValueError("Nome de pasta de destino inválido.")
+        return cleaned
 

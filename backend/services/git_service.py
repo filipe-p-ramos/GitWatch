@@ -4,9 +4,11 @@ import asyncio
 import base64
 import hashlib
 import os
+import re
 import subprocess
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 from backend.core.vault import get_secret
 
@@ -534,3 +536,83 @@ def discover_git_repos(root_folder: Path, max_depth: int = 2) -> list[Path]:
 
     _walk(root_folder.resolve(), 0)
     return found
+
+
+_GH_SEGMENT_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+
+
+def validate_github_clone_url(raw_url: str) -> tuple[str, str, str]:
+    """
+    Valida estritamente URLs HTTPS de repositório do GitHub (owner/repo).
+    Previne Argument Injection, SSRF e esquemas inseguros (file://, ext::).
+    Retorna (clone_url_normalizada, owner, repo_name).
+    """
+    cleaned = (raw_url or "").strip()
+    if not cleaned or any(ch.isspace() for ch in cleaned) or cleaned.startswith("-"):
+        raise GitError("URL de repositório inválida.")
+    parsed = urlparse(cleaned)
+    if parsed.scheme != "https" or (parsed.hostname or "").lower() != "github.com":
+        raise GitError("Informe uma URL HTTPS válida do GitHub (ex: https://github.com/usuario/projeto.git).")
+    if parsed.username or parsed.password or parsed.query or parsed.fragment:
+        raise GitError("A URL do repositório não deve conter credenciais, query ou fragmentos.")
+    parts = [p for p in parsed.path.split("/") if p]
+    if len(parts) != 2:
+        raise GitError("A URL deve apontar exatamente para um repositório (github.com/usuario/projeto).")
+    owner, repo = parts[0], parts[1]
+    if repo.endswith(".git"):
+        repo = repo[:-4]
+    if not owner or not repo or owner in {".", ".."} or repo in {".", ".."}:
+        raise GitError("Nome de usuário ou repositório inválido na URL.")
+    if not _GH_SEGMENT_RE.match(owner) or not _GH_SEGMENT_RE.match(repo):
+        raise GitError("Caracteres não permitidos no endereço do repositório.")
+    normalized_url = f"https://github.com/{owner}/{repo}.git"
+    return normalized_url, owner, repo
+
+
+async def clone_github_repo(
+    raw_url: str,
+    destination_dir: Path,
+    folder_name: str | None = None,
+    timeout: float = 180.0,
+) -> dict[str, str]:
+    """
+    Clona um repositório GitHub com autenticação em memória via GIT_CONFIG_*
+    (sem gravar token em .git/config ou URL) e proteção contra Path/Argument Injection.
+    """
+    clone_url, owner, repo_name = validate_github_clone_url(raw_url)
+    dest_resolved = destination_dir.expanduser().resolve()
+    if not dest_resolved.exists() or not dest_resolved.is_dir():
+        raise GitError("A pasta de destino não existe ou não é um diretório válido.")
+
+    safe_name = (folder_name or repo_name).strip()
+    if not safe_name or safe_name in {".", ".."} or not _GH_SEGMENT_RE.match(safe_name):
+        raise GitError("Nome de pasta de destino inválido. Use apenas letras, números, '-', '_' ou '.'.")
+
+    target_dir = (dest_resolved / safe_name).resolve()
+    try:
+        target_dir.relative_to(dest_resolved)
+    except ValueError as exc:
+        raise GitError("Destino inválido fora da pasta selecionada.") from exc
+
+    if target_dir.exists():
+        raise GitError(f"Já existe uma pasta ou arquivo chamado '{safe_name}' neste destino.")
+
+    lock = _get_repo_lock(f"clone:{str(target_dir).lower()}")
+    async with lock:
+        # Usa '--' antes dos argumentos posicionais para impedir Argument Injection
+        code, out, err = await run_git(
+            dest_resolved,
+            ["clone", "--", clone_url, str(target_dir)],
+            timeout=timeout,
+            use_auth=True,
+        )
+        if code != 0:
+            raise GitError((err or out).strip() or "Falha ao clonar repositório do GitHub.")
+
+    return {
+        "full_name": f"{owner}/{repo_name}",
+        "name": repo_name,
+        "clone_url": clone_url,
+        "path": str(target_dir),
+        "parent_dir": str(dest_resolved),
+    }

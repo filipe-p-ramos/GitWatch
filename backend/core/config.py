@@ -6,7 +6,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
-# Raiz do projeto portable (C:\Users\Filipe\Documents\GitWatch)
+# Raiz do projeto portable (detectada dinamicamente)
 BASE_DIR: Path = Path(__file__).resolve().parent.parent.parent
 DATA_DIR: Path = BASE_DIR / "data"
 LOGS_DIR: Path = BASE_DIR / "logs"
@@ -22,7 +22,17 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "watched_folders": [],
     "poll_interval_seconds": 45,
     "notifications_enabled": True,
+    "notify_on_remote_commits": True,
     "notify_on_local_changes": False,
+    "notify_on_errors": False,
+    "notify_on_sync_actions": False,
+    "notification_sound": "default",  # default | silent | im | mail | reminder | sms
+    "notification_duration": "short",  # short | long
+    "notification_show_icon": True,
+    "notification_group_summary": False,
+    "notification_max_per_cycle": 3,
+    "notification_cooldown_seconds": 60,
+    "in_app_toasts_enabled": True,
     "auto_fetch_enabled": True,
     "monitoring_paused": False,
     "scan_depth": 2,

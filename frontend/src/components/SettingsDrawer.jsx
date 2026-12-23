@@ -1,10 +1,13 @@
 import React, { useEffect, useState } from "react";
 import {
+  Bell,
+  BellRing,
   ExternalLink,
   FolderPlus,
   KeyRound,
   LogOut,
   RefreshCw,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
   User,
@@ -48,6 +51,8 @@ const FALLBACK_MODELS = {
 
 export default function SettingsDrawer({
   open,
+  activeTab,
+  onTabChange,
   config,
   account,
   ai,
@@ -56,12 +61,19 @@ export default function SettingsDrawer({
   onPickFolder,
   onRemoveFolder,
   onUpdateSettings,
+  onTestNotification,
   onLoginGithub,
   onLogoutGithub,
   onUpdateAI,
   onQuit,
 }) {
-  const [tab, setTab] = useState("general");
+  const [internalTab, setInternalTab] = useState("general");
+  const tab = activeTab || internalTab;
+  const setTab = (next) => {
+    setInternalTab(next);
+    if (onTabChange) onTabChange(next);
+  };
+  const [notifTesting, setNotifTesting] = useState(false);
   const [ghToken, setGhToken] = useState("");
   const [clearGcm, setClearGcm] = useState(false);
   const [removeSavedEnv, setRemoveSavedEnv] = useState(false);
@@ -180,37 +192,68 @@ export default function SettingsDrawer({
     setAiBusy(false);
   };
 
+  const openWindowsNotificationSettings = () => {
+    const bridge = getDesktopBridge();
+    if (bridge?.open_windows_notification_settings) {
+      bridge.open_windows_notification_settings();
+    }
+  };
+
+  const handleTestNotif = async () => {
+    if (notifTesting || !onTestNotification) return;
+    setNotifTesting(true);
+    try {
+      await onTestNotification();
+    } finally {
+      setNotifTesting(false);
+    }
+  };
+
+  const notifEnabled = config?.notifications_enabled !== false;
+  const groupSummary = Boolean(config?.notification_group_summary);
+
   return (
     <div className="drawer-backdrop" onClick={onClose}>
       <div className="drawer-panel" onClick={(e) => e.stopPropagation()}>
         <div className="drawer-header">
-          <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+          <div className="drawer-tabs">
             <button
-              className={`chip-btn ${tab === "general" ? "primary" : ""}`}
+              type="button"
+              className={`chip-btn drawer-tab-btn ${tab === "general" ? "primary" : ""}`}
               onClick={() => setTab("general")}
             >
               Geral
             </button>
             <button
-              className={`chip-btn ${tab === "account" ? "primary" : ""}`}
+              type="button"
+              className={`chip-btn drawer-tab-btn ${tab === "notifications" ? "primary" : ""}`}
+              onClick={() => setTab("notifications")}
+            >
+              <Bell size={11} /> Notificações
+            </button>
+            <button
+              type="button"
+              className={`chip-btn drawer-tab-btn ${tab === "account" ? "primary" : ""}`}
               onClick={() => setTab("account")}
             >
               <User size={11} /> Conta
             </button>
             <button
-              className={`chip-btn ${tab === "ai" ? "primary" : ""}`}
+              type="button"
+              className={`chip-btn drawer-tab-btn ${tab === "ai" ? "primary" : ""}`}
               onClick={() => setTab("ai")}
             >
               <Sparkles size={11} /> IA
             </button>
             <button
-              className={`chip-btn ${tab === "logs" ? "primary" : ""}`}
+              type="button"
+              className={`chip-btn drawer-tab-btn ${tab === "logs" ? "primary" : ""}`}
               onClick={() => setTab("logs")}
             >
               Logs ({logs?.length || 0})
             </button>
           </div>
-          <button className="icon-btn" onClick={onClose} title="Fechar">
+          <button type="button" className="icon-btn" onClick={onClose} title="Fechar">
             <X size={15} />
           </button>
         </div>
@@ -275,16 +318,22 @@ export default function SettingsDrawer({
                 </select>
               </div>
 
-              <label className="setting-row" style={{ cursor: "pointer" }}>
-                <span>Notificações nativas do Windows</span>
-                <input
-                  type="checkbox"
-                  checked={Boolean(config?.notifications_enabled)}
-                  onChange={(e) =>
-                    onUpdateSettings({ notifications_enabled: e.target.checked })
-                  }
-                />
-              </label>
+              <div className="setting-row">
+                <span>Notificações do Windows</span>
+                <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                  <span className={`notif-status-pill ${notifEnabled ? "on" : "off"}`}>
+                    {notifEnabled ? "Ativas" : "Desativadas"}
+                  </span>
+                  <button
+                    type="button"
+                    className="chip-btn"
+                    style={{ padding: "2px 7px", fontSize: 10.5 }}
+                    onClick={() => setTab("notifications")}
+                  >
+                    <Bell size={11} /> Configurar
+                  </button>
+                </div>
+              </div>
 
               <label className="setting-row" style={{ cursor: "pointer" }}>
                 <span>Fetch automático em segundo plano</span>
@@ -341,7 +390,8 @@ export default function SettingsDrawer({
             <div className="setting-card">
               <h4>Encerrar Aplicativo</h4>
               <p style={{ fontSize: 11.5, color: "#a1a1aa" }}>
-                Clicar no <strong>X</strong> apenas minimiza para a bandeja perto do relógio.
+                O botão <strong>X</strong> encerra o GitWatch completamente. Para manter
+                monitorando perto do relógio, use o ícone de <strong>relógio com seta</strong> na barra superior.
               </p>
               <button
                 className="chip-btn"
@@ -350,6 +400,259 @@ export default function SettingsDrawer({
               >
                 Encerrar GitWatch completamente
               </button>
+            </div>
+          </div>
+        )}
+
+        {tab === "notifications" && (
+          <div className="drawer-body">
+            <div className="setting-card">
+              <div className="setting-row">
+                <h4>Notificações do Windows</h4>
+                <span className={`notif-status-pill ${notifEnabled ? "on" : "off"}`}>
+                  {notifEnabled ? "Ativadas" : "Desativadas"}
+                </span>
+              </div>
+
+              <label className="notif-switch-row">
+                <div className="notif-label-group">
+                  <strong>Habilitar notificações nativas (Toast)</strong>
+                  <span>Controle geral dos alertas exibidos na Central de Notificações do Windows.</span>
+                </div>
+                <input
+                  type="checkbox"
+                  className="toggle-switch"
+                  checked={notifEnabled}
+                  onChange={(e) =>
+                    onUpdateSettings({ notifications_enabled: e.target.checked })
+                  }
+                />
+              </label>
+
+              <label className="notif-switch-row">
+                <div className="notif-label-group">
+                  <strong>Avisos informativos dentro da janela</strong>
+                  <span>Mostra o toast discreto no rodapé do GitWatch (erros continuam sempre visíveis).</span>
+                </div>
+                <input
+                  type="checkbox"
+                  className="toggle-switch"
+                  checked={config?.in_app_toasts_enabled !== false}
+                  onChange={(e) =>
+                    onUpdateSettings({ in_app_toasts_enabled: e.target.checked })
+                  }
+                />
+              </label>
+            </div>
+
+            <div className={`setting-card ${!notifEnabled ? "card-disabled" : ""}`}>
+              <h4>Quando Notificar</h4>
+              <label className="notif-switch-row">
+                <div className="notif-label-group">
+                  <strong>Novos commits no GitHub</strong>
+                  <span>Avisa quando o Fetch detecta atualizações remotas disponíveis para Pull.</span>
+                </div>
+                <input
+                  type="checkbox"
+                  className="toggle-switch"
+                  disabled={!notifEnabled}
+                  checked={config?.notify_on_remote_commits !== false}
+                  onChange={(e) =>
+                    onUpdateSettings({ notify_on_remote_commits: e.target.checked })
+                  }
+                />
+              </label>
+
+              <label className="notif-switch-row">
+                <div className="notif-label-group">
+                  <strong>Alterações locais nos arquivos</strong>
+                  <span>Avisa quando um projeto limpo recebe mudanças ou ganha mais arquivos pendentes.</span>
+                </div>
+                <input
+                  type="checkbox"
+                  className="toggle-switch"
+                  disabled={!notifEnabled}
+                  checked={Boolean(config?.notify_on_local_changes)}
+                  onChange={(e) =>
+                    onUpdateSettings({ notify_on_local_changes: e.target.checked })
+                  }
+                />
+              </label>
+
+              <label className="notif-switch-row">
+                <div className="notif-label-group">
+                  <strong>Erros de sincronização</strong>
+                  <span>Avisa em falhas de Fetch, Pull, Push ou Commit (com proteção anti-spam).</span>
+                </div>
+                <input
+                  type="checkbox"
+                  className="toggle-switch"
+                  disabled={!notifEnabled}
+                  checked={Boolean(config?.notify_on_errors)}
+                  onChange={(e) =>
+                    onUpdateSettings({ notify_on_errors: e.target.checked })
+                  }
+                />
+              </label>
+
+              <label className="notif-switch-row">
+                <div className="notif-label-group">
+                  <strong>Confirmação de ações concluídas</strong>
+                  <span>Avisa ao terminar Pull, Push, Pull All, Push All ou Commit &amp; Push.</span>
+                </div>
+                <input
+                  type="checkbox"
+                  className="toggle-switch"
+                  disabled={!notifEnabled}
+                  checked={Boolean(config?.notify_on_sync_actions)}
+                  onChange={(e) =>
+                    onUpdateSettings({ notify_on_sync_actions: e.target.checked })
+                  }
+                />
+              </label>
+            </div>
+
+            <div className={`setting-card ${!notifEnabled ? "card-disabled" : ""}`}>
+              <h4>Som, Duração e Controle de Spam</h4>
+
+              <div className="setting-row">
+                <span>Som da notificação</span>
+                <select
+                  className="filter-select"
+                  disabled={!notifEnabled}
+                  value={config?.notification_sound || "default"}
+                  onChange={(e) =>
+                    onUpdateSettings({ notification_sound: e.target.value })
+                  }
+                >
+                  <option value="default">Padrão do Windows</option>
+                  <option value="silent">Silencioso</option>
+                  <option value="im">Mensagem (IM)</option>
+                  <option value="mail">E-mail</option>
+                  <option value="reminder">Lembrete</option>
+                  <option value="sms">SMS</option>
+                </select>
+              </div>
+
+              <div className="setting-row">
+                <span>Duração na tela</span>
+                <select
+                  className="filter-select"
+                  disabled={!notifEnabled}
+                  value={config?.notification_duration || "short"}
+                  onChange={(e) =>
+                    onUpdateSettings({ notification_duration: e.target.value })
+                  }
+                >
+                  <option value="short">Curta (~5s)</option>
+                  <option value="long">Longa (~25s)</option>
+                </select>
+              </div>
+
+              <label className="notif-switch-row">
+                <div className="notif-label-group">
+                  <strong>Agrupar em um único aviso</strong>
+                  <span>Se vários projetos atualizarem juntos, exibe apenas 1 notificação resumida.</span>
+                </div>
+                <input
+                  type="checkbox"
+                  className="toggle-switch"
+                  disabled={!notifEnabled}
+                  checked={groupSummary}
+                  onChange={(e) =>
+                    onUpdateSettings({ notification_group_summary: e.target.checked })
+                  }
+                />
+              </label>
+
+              <div className="setting-row">
+                <span>Máx. avisos individuais por ciclo</span>
+                <select
+                  className="filter-select"
+                  disabled={!notifEnabled || groupSummary}
+                  value={config?.notification_max_per_cycle || 3}
+                  onChange={(e) =>
+                    onUpdateSettings({ notification_max_per_cycle: Number(e.target.value) })
+                  }
+                >
+                  <option value={1}>1 aviso</option>
+                  <option value={2}>2 avisos</option>
+                  <option value={3}>3 avisos</option>
+                  <option value={5}>5 avisos</option>
+                  <option value={10}>10 avisos</option>
+                </select>
+              </div>
+
+              <div className="setting-row">
+                <span>Espera mínima por repo (cooldown)</span>
+                <select
+                  className="filter-select"
+                  disabled={!notifEnabled}
+                  value={config?.notification_cooldown_seconds || 60}
+                  onChange={(e) =>
+                    onUpdateSettings({ notification_cooldown_seconds: Number(e.target.value) })
+                  }
+                >
+                  <option value={15}>15s</option>
+                  <option value={30}>30s</option>
+                  <option value={60}>1 min</option>
+                  <option value={120}>2 min</option>
+                  <option value={300}>5 min</option>
+                  <option value={600}>10 min</option>
+                </select>
+              </div>
+
+              <label className="notif-switch-row">
+                <div className="notif-label-group">
+                  <strong>Exibir ícone do GitWatch</strong>
+                  <span>Mostra o ícone do app ao lado do texto da notificação no Windows.</span>
+                </div>
+                <input
+                  type="checkbox"
+                  className="toggle-switch"
+                  disabled={!notifEnabled}
+                  checked={config?.notification_show_icon !== false}
+                  onChange={(e) =>
+                    onUpdateSettings({ notification_show_icon: e.target.checked })
+                  }
+                />
+              </label>
+            </div>
+
+            <div className="setting-card">
+              <h4>Teste e Sistema Windows</h4>
+              <p className="setting-hint">
+                Dispare um teste agora para conferir o visual, a duração e o som escolhido.
+                Se não aparecer nada, verifique o modo <strong>Não incomodar</strong> ou as
+                permissões do Windows.
+              </p>
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  className="chip-btn primary"
+                  style={{ flex: 1, justifyContent: "center" }}
+                  onClick={handleTestNotif}
+                  disabled={notifTesting}
+                >
+                  <BellRing size={12} />
+                  {notifTesting ? "Enviando..." : "Testar notificação"}
+                </button>
+                <button
+                  type="button"
+                  className="chip-btn"
+                  style={{ justifyContent: "center" }}
+                  onClick={openWindowsNotificationSettings}
+                  title="Abrir Configurações > Sistema > Notificações do Windows"
+                >
+                  <SlidersHorizontal size={12} /> Config. do Windows
+                </button>
+              </div>
+              {!notifEnabled && (
+                <p className="setting-hint" style={{ color: "#fbbf24" }}>
+                  O teste envia um aviso pontual mesmo com as notificações desativadas, para
+                  você validar som e aparência antes de ativar.
+                </p>
+              )}
             </div>
           </div>
         )}

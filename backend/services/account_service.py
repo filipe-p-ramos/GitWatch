@@ -65,6 +65,78 @@ def _fetch_github_user_sync(token: str) -> dict[str, Any]:
     }
 
 
+def list_github_repos_sync(query: str | None = None, per_page: int = 100) -> list[dict[str, Any]]:
+    """Lista repositórios acessíveis pela conta GitHub autenticada (públicos e privados)."""
+    token = get_secret(GITHUB_TOKEN_KEY)
+    if not token:
+        raise AccountError("Sessão GitHub não autenticada. Faça login primeiro.")
+
+    safe_per_page = max(1, min(int(per_page), 100))
+    url = (
+        f"https://api.github.com/user/repos"
+        f"?affiliation=owner,collaborator,organization_member"
+        f"&sort=updated&direction=desc&per_page={safe_per_page}"
+    )
+    req = urllib.request.Request(
+        url,
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/vnd.github+json",
+            "User-Agent": "GitWatch-Desktop/0.2",
+            "X-GitHub-Api-Version": "2022-11-28",
+        },
+        method="GET",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            raw_items = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        if exc.code == 401:
+            raise AccountError("Token GitHub inválido ou expirado.") from exc
+        if exc.code == 403:
+            raise AccountError("Acesso negado ou limite da API do GitHub atingido.") from exc
+        raise AccountError(f"GitHub respondeu HTTP {exc.code}.") from exc
+    except Exception as exc:
+        raise AccountError(f"Não foi possível listar repositórios do GitHub: {exc}") from exc
+
+    if not isinstance(raw_items, list):
+        raise AccountError("Resposta inesperada da API do GitHub.")
+
+    needle = (query or "").strip().lower()
+    repos: list[dict[str, Any]] = []
+    for item in raw_items:
+        if not isinstance(item, dict):
+            continue
+        full_name = str(item.get("full_name") or "").strip()
+        name = str(item.get("name") or "").strip()
+        clone_url = str(item.get("clone_url") or "").strip()
+        description = str(item.get("description") or "").strip()
+        if not full_name or not name or not clone_url:
+            continue
+        if needle:
+            haystack = f"{full_name} {description} {item.get('language') or ''}".lower()
+            if needle not in haystack:
+                continue
+        owner_obj = item.get("owner") if isinstance(item.get("owner"), dict) else {}
+        repos.append(
+            {
+                "id": item.get("id"),
+                "name": name,
+                "full_name": full_name,
+                "owner": str(owner_obj.get("login") or ""),
+                "description": description,
+                "private": bool(item.get("private", False)),
+                "fork": bool(item.get("fork", False)),
+                "default_branch": str(item.get("default_branch") or "main"),
+                "language": item.get("language"),
+                "updated_at": item.get("updated_at"),
+                "clone_url": clone_url,
+                "html_url": str(item.get("html_url") or ""),
+            }
+        )
+    return repos
+
+
 def _get_saved_token() -> str | None:
     return get_env_secret(GITHUB_ENV_KEY, GITHUB_ENV_FALLBACKS)
 
